@@ -27,6 +27,14 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-editable
 
+# ---- test: the builder plus dev dependencies and the test suite ----
+# docker compose run --rm tests              (arguments go to pytest, e.g. -k allocator)
+FROM builder AS test
+RUN --mount=type=cache,target=/root/.cache/uv     uv sync --locked --no-editable
+COPY config ./config
+COPY tests ./tests
+ENTRYPOINT ["uv", "run", "--no-sync", "pytest"]
+
 # ---- runtime: only the venv, no uv, no sources, non-root ----
 FROM python:${PYTHON_VERSION}-slim AS runtime
 
@@ -34,8 +42,9 @@ RUN groupadd --system app && useradd --system --gid app --no-create-home app
 
 WORKDIR /app
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
-# Default station layout; mount another file and point EMS_CONFIG at it to override.
-COPY config/station.yaml /app/config/station.yaml
+# The station layouts: the default and the examples. EMS_CONFIG picks one;
+# Compose mounts ./config over this, so edits apply without a rebuild.
+COPY config /app/config
 
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \

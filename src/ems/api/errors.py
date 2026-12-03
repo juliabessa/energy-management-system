@@ -1,3 +1,6 @@
+"""Maps domain errors to HTTP responses: unknown charger or connector -> 404,
+not allowed in the current state -> 409, invalid body -> 422."""
+
 import math
 
 from fastapi import FastAPI, Request, status

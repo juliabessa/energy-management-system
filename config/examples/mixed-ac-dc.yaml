@@ -1,0 +1,32 @@
+# A large mixed station: 20 chargers, 2 connectors each (40 in all), on a
+# 2000 kW grid. Low-power AC chargers next to high-power DC ones.
+#
+#   10 x AC  22 kW, minimum 4.1 kW (6 A on three phases)
+#    6 x DC 150 kW, minimum 10 kW
+#    4 x DC 300 kW, minimum 10 kW
+#
+#   EMS_STATION=examples/mixed-ac-dc.yaml docker compose up --build
+
+grid_capacity_kw: 2000
+
+chargers:
+  - {id: AC22-1, max_power_kw: 22, min_power_kw: 4.1, connectors: 2}
+  - {id: AC22-2, max_power_kw: 22, min_power_kw: 4.1, connectors: 2}
+  - {id: AC22-3, max_power_kw: 22, min_power_kw: 4.1, connectors: 2}
+  - {id: AC22-4, max_power_kw: 22, min_power_kw: 4.1, connectors: 2}
+  - {id: AC22-5, max_power_kw: 22, min_power_kw: 4.1, connectors: 2}
+  - {id: AC22-6, max_power_kw: 22, min_power_kw: 4.1, connectors: 2}
+  - {id: AC22-7, max_power_kw: 22, min_power_kw: 4.1, connectors: 2}
+  - {id: AC22-8, max_power_kw: 22, min_power_kw: 4.1, connectors: 2}
+  - {id: AC22-9, max_power_kw: 22, min_power_kw: 4.1, connectors: 2}
+  - {id: AC22-10, max_power_kw: 22, min_power_kw: 4.1, connectors: 2}
+  - {id: DC150-1, max_power_kw: 150, min_power_kw: 10, connectors: 2}
+  - {id: DC150-2, max_power_kw: 150, min_power_kw: 10, connectors: 2}
+  - {id: DC150-3, max_power_kw: 150, min_power_kw: 10, connectors: 2}
+  - {id: DC150-4, max_power_kw: 150, min_power_kw: 10, connectors: 2}
+  - {id: DC150-5, max_power_kw: 150, min_power_kw: 10, connectors: 2}
+  - {id: DC150-6, max_power_kw: 150, min_power_kw: 10, connectors: 2}
+  - {id: DC300-1, max_power_kw: 300, min_power_kw: 10, connectors: 2}
+  - {id: DC300-2, max_power_kw: 300, min_power_kw: 10, connectors: 2}
+  - {id: DC300-3, max_power_kw: 300, min_power_kw: 10, connectors: 2}
+  - {id: DC300-4, max_power_kw: 300, min_power_kw: 10, connectors: 2}
