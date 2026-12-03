@@ -48,4 +48,6 @@ EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
     CMD ["python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).status == 200 else 1)"]
 
-CMD ["uvicorn", "ems.main:app_from_env", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+# Open SSE streams never end on their own: give them 5 s on shutdown, then close.
+CMD ["uvicorn", "ems.main:app_from_env", "--factory", "--host", "0.0.0.0", "--port", "8000", \
+     "--timeout-graceful-shutdown", "5"]
