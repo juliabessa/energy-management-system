@@ -9,6 +9,37 @@ It is a FastAPI service in a Docker container. Chargers report events over REST,
 operators query station status over REST, and chargers receive setpoint changes
 over a Server-Sent Events stream.
 
+## TL;DR
+
+```bash
+docker compose up --build                                       # run it: http://localhost:8000/docs
+docker compose run --rm tests                                   # test it
+EMS_STATION=examples/mixed-ac-dc.yaml docker compose up --build  # start from another station
+```
+
+- **Sharing:** max-min fair (water-filling). Every session gets an equal share,
+  except that none gets more than it requests or its charger allows, and power
+  one session can't use goes to the others. When chargers' minimum powers
+  don't all fit, the newest sessions are paused.
+  [More](#how-power-is-shared)
+- **Real time:** every event recomputes all setpoints before responding, and
+  changes are pushed to every affected charger over Server-Sent Events. On a
+  40-connector station, 41 events reach the stream in about 70 ms in total;
+  the brief asks for under 1 s per event.
+  [More](#real-time)
+- **Trade-offs:**
+  - State is in memory with a single worker: simple and atomic, but a restart
+    loses sessions.
+  - Setpoints are rounded down to 0.01 kW, so published values never exceed a
+    limit.
+  - Battery storage (BESS) and OCPP are out of scope, with notes on how they
+    would fit. [More](#out-of-scope)
+- **Try it:** follow the [Walkthrough](#walkthrough) (the brief's scenario,
+  step by step with curl), or pick a [Scenario](#scenarios) (minimum power and
+  pausing, a 20-charger AC/DC station).
+
+## Contents
+
 - [Quick start](#quick-start)
 - [Walkthrough](#walkthrough)
 - [Scenarios](#scenarios)
