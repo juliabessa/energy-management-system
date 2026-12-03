@@ -23,6 +23,7 @@ from ems.api.schemas import (
     StationStatus,
 )
 from ems.api.sse import setpoint_events
+from ems.domain.allocator import ConnectorRef
 from ems.domain.errors import UnknownConnector
 from ems.services import StationService
 
@@ -41,17 +42,17 @@ def _service(request: Request) -> StationService:
 Service = Annotated[StationService, Depends(_service)]
 
 
-def _connector_number(
+def _connector_ref(
     charger_id: str, connector: Annotated[str, Path(description="Connector number, 1..n")]
-) -> int:
+) -> ConnectorRef:
     """A connector that isn't a number is just an unknown connector: 404, like
     connector 99, rather than a validation error."""
     if connector.isascii() and connector.isdigit():
-        return int(connector)
+        return ConnectorRef(charger_id, int(connector))
     raise UnknownConnector(charger_id, connector)
 
 
-ConnectorNumber = Annotated[int, Depends(_connector_number)]
+Connector = Annotated[ConnectorRef, Depends(_connector_ref)]
 
 
 # ---- ops ----
@@ -110,8 +111,7 @@ async def set_charger_status(
 ) -> ChargerStatus:
     """Report a charger as available or unavailable (fault). An unavailable charger
     keeps its sessions but gets 0 kW, and its power goes to the other chargers."""
-    station = service.set_charger_available(charger_id, body.status == "available")
-    return present_charger(station, charger_id)
+    return present_charger(service.set_availability(charger_id, body.status), charger_id)
 
 
 @router.post(
@@ -120,31 +120,22 @@ async def set_charger_status(
     status_code=status.HTTP_201_CREATED,
     responses=_ERRORS,
 )
-async def connect(
-    charger_id: str, connector: ConnectorNumber, body: SessionStart, service: Service
-) -> ConnectorStatus:
+async def connect(ref: Connector, body: SessionStart, service: Service) -> ConnectorStatus:
     """A vehicle connects. It starts by requesting its full power limit."""
-    station = service.connect(charger_id, connector, body.vehicle_max_power_kw)
-    return present_connector(station, charger_id, connector)
+    return present_connector(service.connect(ref, body.vehicle_max_power_kw), ref)
 
 
 @router.patch(
     "/chargers/{charger_id}/connectors/{connector}/session", tags=["chargers"], responses=_ERRORS
 )
-async def request_power(
-    charger_id: str, connector: ConnectorNumber, body: PowerRequest, service: Service
-) -> ConnectorStatus:
+async def request_power(ref: Connector, body: PowerRequest, service: Service) -> ConnectorStatus:
     """The vehicle's power demand changed, e.g. along its charging curve."""
-    station = service.request_power(charger_id, connector, body.requested_power_kw)
-    return present_connector(station, charger_id, connector)
+    return present_connector(service.request_power(ref, body.requested_power_kw), ref)
 
 
 @router.delete(
     "/chargers/{charger_id}/connectors/{connector}/session", tags=["chargers"], responses=_ERRORS
 )
-async def disconnect(
-    charger_id: str, connector: ConnectorNumber, service: Service
-) -> ConnectorStatus:
+async def disconnect(ref: Connector, service: Service) -> ConnectorStatus:
     """The vehicle disconnects. Its power goes to the other sessions."""
-    station = service.disconnect(charger_id, connector)
-    return present_connector(station, charger_id, connector)
+    return present_connector(service.disconnect(ref), ref)

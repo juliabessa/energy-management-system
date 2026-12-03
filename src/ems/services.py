@@ -4,15 +4,19 @@ Every method is synchronous and completes without yielding, so when called
 from an ``async def`` endpoint on a single worker, each event is atomic.
 """
 
+from collections.abc import Callable
 from typing import Protocol
 
 from ems.config import StationConfig
-from ems.domain.station import Charger, Station
+from ems.domain.allocator import ConnectorRef
+from ems.domain.station import Availability, Charger, Station
 from ems.repository import StationRepository
 
 
 class SetpointPublisher(Protocol):
-    def publish(self, station: Station) -> object: ...
+    def publish(self, station: Station) -> object:
+        """Push the station's new setpoints to subscribers. The return value is ignored."""
+        ...
 
 
 def build_station(config: StationConfig) -> Station:
@@ -38,32 +42,25 @@ class StationService:
     def station(self) -> Station:
         return self._repository.get()
 
-    def connect(self, charger_id: str, connector: int, vehicle_max_power_kw: float) -> Station:
-        station = self._repository.get()
-        station.connect(charger_id, connector, vehicle_max_power_kw)
-        return self._commit(station)
+    def connect(self, ref: ConnectorRef, vehicle_max_power_kw: float) -> Station:
+        return self._apply(lambda s: s.connect(ref, vehicle_max_power_kw))
 
-    def request_power(self, charger_id: str, connector: int, requested_power_kw: float) -> Station:
-        station = self._repository.get()
-        station.request_power(charger_id, connector, requested_power_kw)
-        return self._commit(station)
+    def request_power(self, ref: ConnectorRef, requested_power_kw: float) -> Station:
+        return self._apply(lambda s: s.request_power(ref, requested_power_kw))
 
-    def disconnect(self, charger_id: str, connector: int) -> Station:
-        station = self._repository.get()
-        station.disconnect(charger_id, connector)
-        return self._commit(station)
+    def disconnect(self, ref: ConnectorRef) -> Station:
+        return self._apply(lambda s: s.disconnect(ref))
 
-    def set_charger_available(self, charger_id: str, available: bool) -> Station:
-        station = self._repository.get()
-        station.set_charger_available(charger_id, available)
-        return self._commit(station)
+    def set_availability(self, charger_id: str, availability: Availability) -> Station:
+        return self._apply(lambda s: s.set_availability(charger_id, availability))
 
     def set_grid_capacity(self, grid_capacity_kw: float) -> Station:
-        station = self._repository.get()
-        station.set_grid_capacity(grid_capacity_kw)
-        return self._commit(station)
+        return self._apply(lambda s: s.set_grid_capacity(grid_capacity_kw))
 
-    def _commit(self, station: Station) -> Station:
+    def _apply(self, change: Callable[[Station], None]) -> Station:
+        """Apply one event; if it raises, nothing is saved or published."""
+        station = self._repository.get()
+        change(station)
         self._repository.save(station)
         self._publisher.publish(station)
         return station

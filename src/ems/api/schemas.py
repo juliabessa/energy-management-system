@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ems.domain.station import ConnectorState
+from ems.domain.station import Availability, ConnectorState
 
 
 class HealthResponse(BaseModel):
@@ -27,7 +27,7 @@ class GridCapacityUpdate(_Request):
 
 
 class ChargerStatusUpdate(_Request):
-    status: Literal["available", "unavailable"]
+    status: Availability
 
 
 class SessionStart(_Request):
@@ -65,7 +65,7 @@ class ConnectorStatus(BaseModel):
 
 class ChargerStatus(BaseModel):
     id: str
-    status: Literal["available", "unavailable"]
+    status: Availability
     max_power_kw: float
     min_power_kw: float
     allocated_kw: float

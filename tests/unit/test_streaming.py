@@ -3,6 +3,7 @@ import json
 import pytest
 
 from ems.api.sse import format_event, setpoint_events
+from ems.domain.allocator import ConnectorRef
 from ems.services import build_station
 from ems.streaming import SetpointBroadcaster, SetpointEvent
 
@@ -33,9 +34,9 @@ class TestBroadcaster:
     def test_publishes_only_connectors_whose_setpoint_changed(self, station, broadcaster):
         _, sub = broadcaster.subscribe()
 
-        station.connect("CP-1", 1, 300)
+        station.connect(ConnectorRef("CP-1", 1), 300)
         broadcaster.publish(station)
-        station.connect("CP-2", 1, 300)
+        station.connect(ConnectorRef("CP-2", 1), 300)
         broadcaster.publish(station)
 
         first, second = sub.queue.get_nowait(), sub.queue.get_nowait()
@@ -44,17 +45,17 @@ class TestBroadcaster:
 
     def test_publishes_nothing_when_no_setpoint_changed(self, station, broadcaster):
         _, sub = broadcaster.subscribe()
-        station.connect("CP-1", 1, 100)
+        station.connect(ConnectorRef("CP-1", 1), 100)
         broadcaster.publish(station)
 
         # Raising the request on an unconstrained grid changes nothing that is published.
-        station.request_power("CP-1", 1, 100)
+        station.request_power(ConnectorRef("CP-1", 1), 100)
 
         assert broadcaster.publish(station) is None
         assert sub.queue.qsize() == 1
 
     def test_late_subscriber_snapshot_reflects_current_state(self, station, broadcaster):
-        station.connect("CP-1", 1, 300)
+        station.connect(ConnectorRef("CP-1", 1), 300)
         broadcaster.publish(station)
 
         snapshot, _ = broadcaster.subscribe()
@@ -66,7 +67,7 @@ class TestBroadcaster:
         broadcaster = SetpointBroadcaster(station, max_backlog=2)
         _, sub = broadcaster.subscribe()
 
-        station.connect("CP-1", 1, 300)
+        station.connect(ConnectorRef("CP-1", 1), 300)
         broadcaster.publish(station)  # backlog 1
         for grid_kw in (50, 10):  # backlog 2, then full: dropped
             station.set_grid_capacity(grid_kw)
@@ -79,7 +80,7 @@ class TestBroadcaster:
         _, sub = broadcaster.subscribe()
         broadcaster.unsubscribe(sub)
 
-        station.connect("CP-1", 1, 300)
+        station.connect(ConnectorRef("CP-1", 1), 300)
         broadcaster.publish(station)
 
         assert sub.queue.empty()
@@ -87,7 +88,7 @@ class TestBroadcaster:
 
 class TestSseFormat:
     def test_snapshot_event(self):
-        text = format_event(SetpointEvent(3, {("CP-1", 1): 150.0}, snapshot=True))
+        text = format_event(SetpointEvent(3, {ConnectorRef("CP-1", 1): 150.0}, snapshot=True))
 
         lines = text.split("\n")
         assert lines[:2] == ["id: 3", "event: snapshot"]
@@ -98,7 +99,7 @@ class TestSseFormat:
         assert text.endswith("\n\n")
 
     def test_change_event(self):
-        text = format_event(SetpointEvent(4, {("CP-2", 2): 0.0}))
+        text = format_event(SetpointEvent(4, {ConnectorRef("CP-2", 2): 0.0}))
 
         lines = text.split("\n")
         assert lines[1] == "event: setpoints"
@@ -115,7 +116,7 @@ class TestEventGenerator:
         events = setpoint_events(broadcaster)
 
         assert "event: snapshot" in await anext(events)
-        station.connect("CP-1", 1, 300)
+        station.connect(ConnectorRef("CP-1", 1), 300)
         broadcaster.publish(station)
         assert '"seq": 1' in await anext(events)
 
@@ -134,7 +135,7 @@ class TestEventGenerator:
         events = setpoint_events(broadcaster)
         await anext(events)
 
-        station.connect("CP-1", 1, 300)
+        station.connect(ConnectorRef("CP-1", 1), 300)
         broadcaster.publish(station)
 
         with pytest.raises(StopAsyncIteration):

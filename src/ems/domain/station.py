@@ -1,12 +1,18 @@
 """The station's live state. Every change recomputes the allocation before it
 returns, so ``Station.allocation`` is always consistent with the state."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from ems.domain.allocator import Allocation, ChargerLimits, SessionDemand, allocate
+from ems.domain.allocator import (
+    Allocation,
+    ChargerLimits,
+    ConnectorRef,
+    SessionDemand,
+    allocate,
+)
 from ems.domain.errors import (
     ChargerUnavailable,
     ConnectorOccupied,
@@ -14,6 +20,13 @@ from ems.domain.errors import (
     UnknownCharger,
     UnknownConnector,
 )
+
+
+class Availability(StrEnum):
+    """A charger's operational status, as reported by the charger."""
+
+    AVAILABLE = "available"
+    UNAVAILABLE = "unavailable"
 
 
 class ConnectorState(StrEnum):
@@ -24,12 +37,12 @@ class ConnectorState(StrEnum):
     UNAVAILABLE = "unavailable"
 
     @classmethod
-    def of(cls, charger: Charger, connector: int, setpoint_kw: float) -> ConnectorState:
-        """State from the setpoint as published: a setpoint that rounds down to
-        0 kW is reported as occupied, not charging."""
-        if not charger.available:
+    def of(cls, charger_available: bool, has_session: bool, setpoint_kw: float) -> ConnectorState:
+        """Pass the setpoint as published, so one that rounds down to 0 kW is
+        reported as occupied, not charging."""
+        if not charger_available:
             return cls.UNAVAILABLE
-        if charger.connectors[connector] is None:
+        if not has_session:
             return cls.AVAILABLE
         return cls.CHARGING if setpoint_kw > 0 else cls.OCCUPIED
 
@@ -49,7 +62,11 @@ class Charger:
     min_power_kw: float
     connectors: dict[int, Session | None]
     """Connector number (1..n) -> its active session, if any."""
-    available: bool = True
+    availability: Availability = Availability.AVAILABLE
+
+    @property
+    def available(self) -> bool:
+        return self.availability is Availability.AVAILABLE
 
 
 @dataclass
@@ -68,15 +85,15 @@ class Station:
 
     # ---- events ----
 
-    def connect(self, charger_id: str, connector: int, vehicle_max_power_kw: float) -> None:
-        charger = self._charger(charger_id)
-        self._check_connector(charger, connector)
+    def connect(self, ref: ConnectorRef, vehicle_max_power_kw: float) -> None:
+        charger = self.charger(ref.charger_id)
+        existing = self.session_at(ref)  # also checks that the connector exists
         if not charger.available:
-            raise ChargerUnavailable(charger_id)
-        if charger.connectors[connector] is not None:
-            raise ConnectorOccupied(charger_id, connector)
+            raise ChargerUnavailable(ref.charger_id)
+        if existing is not None:
+            raise ConnectorOccupied(ref)
         self._arrivals += 1
-        charger.connectors[connector] = Session(
+        charger.connectors[ref.connector] = Session(
             vehicle_max_power_kw=vehicle_max_power_kw,
             requested_power_kw=vehicle_max_power_kw,
             arrival=self._arrivals,
@@ -84,21 +101,21 @@ class Station:
         )
         self._reallocate()
 
-    def request_power(self, charger_id: str, connector: int, requested_power_kw: float) -> None:
+    def request_power(self, ref: ConnectorRef, requested_power_kw: float) -> None:
         """Requests above the vehicle's limit are capped to it; 0 means
         connected but not charging."""
-        session = self._session(charger_id, connector)
+        session = self._active_session(ref)
         session.requested_power_kw = min(requested_power_kw, session.vehicle_max_power_kw)
         self._reallocate()
 
-    def disconnect(self, charger_id: str, connector: int) -> None:
-        self._session(charger_id, connector)
-        self.chargers[charger_id].connectors[connector] = None
+    def disconnect(self, ref: ConnectorRef) -> None:
+        self._active_session(ref)
+        self.chargers[ref.charger_id].connectors[ref.connector] = None
         self._reallocate()
 
-    def set_charger_available(self, charger_id: str, available: bool) -> None:
+    def set_availability(self, charger_id: str, availability: Availability) -> None:
         """An unavailable charger keeps its sessions but gets 0 kW."""
-        self._charger(charger_id).available = available
+        self.charger(charger_id).availability = availability
         self._reallocate()
 
     def set_grid_capacity(self, grid_capacity_kw: float) -> None:
@@ -107,30 +124,38 @@ class Station:
 
     # ---- queries ----
 
-    def setpoint(self, charger_id: str, connector: int) -> float:
-        return self.allocation.setpoints.get((charger_id, connector), 0.0)
-
-    def is_paused(self, charger_id: str, connector: int) -> bool:
-        return (charger_id, connector) in self.allocation.paused
-
-    # ---- internals ----
-
-    def _charger(self, charger_id: str) -> Charger:
+    def charger(self, charger_id: str) -> Charger:
         try:
             return self.chargers[charger_id]
         except KeyError:
             raise UnknownCharger(charger_id) from None
 
-    def _check_connector(self, charger: Charger, connector: int) -> None:
-        if connector not in charger.connectors:
-            raise UnknownConnector(charger.id, connector)
+    def connector_refs(self, charger_id: str | None = None) -> Iterator[ConnectorRef]:
+        """Every connector (or every connector of one charger), in charger then
+        connector order."""
+        chargers = self.chargers.values() if charger_id is None else [self.charger(charger_id)]
+        for c in chargers:
+            for n in sorted(c.connectors):
+                yield ConnectorRef(c.id, n)
 
-    def _session(self, charger_id: str, connector: int) -> Session:
-        charger = self._charger(charger_id)
-        self._check_connector(charger, connector)
-        session = charger.connectors[connector]
+    def session_at(self, ref: ConnectorRef) -> Session | None:
+        charger = self.charger(ref.charger_id)
+        if ref.connector not in charger.connectors:
+            raise UnknownConnector(ref.charger_id, ref.connector)
+        return charger.connectors[ref.connector]
+
+    def setpoint(self, ref: ConnectorRef) -> float:
+        return self.allocation.setpoints.get(ref, 0.0)
+
+    def is_paused(self, ref: ConnectorRef) -> bool:
+        return ref in self.allocation.paused
+
+    # ---- internals ----
+
+    def _active_session(self, ref: ConnectorRef) -> Session:
+        session = self.session_at(ref)
         if session is None:
-            raise NoActiveSession(charger_id, connector)
+            raise NoActiveSession(ref)
         return session
 
     def _reallocate(self) -> None:
@@ -139,7 +164,7 @@ class Station:
             for c in self.chargers.values()
         }
         demands = [
-            SessionDemand(c.id, n, s.requested_power_kw, s.arrival)
+            SessionDemand(ConnectorRef(c.id, n), s.requested_power_kw, s.arrival)
             for c in self.chargers.values()
             for n, s in c.connectors.items()
             if s is not None
