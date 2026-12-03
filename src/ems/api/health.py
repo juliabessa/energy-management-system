@@ -1,3 +1,5 @@
+"""Liveness endpoint for the Docker healthcheck and load balancers."""
+
 from fastapi import APIRouter
 
 from ems.api.schemas import HealthResponse

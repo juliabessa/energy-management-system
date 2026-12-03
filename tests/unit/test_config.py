@@ -55,6 +55,17 @@ def test_shipped_config_is_the_briefs_example_station():
     ]
 
 
+@pytest.mark.parametrize("path", sorted((REPO_ROOT / "config" / "examples").glob("*.yaml")))
+def test_example_configs_are_valid(path):
+    load_station_config(path)
+
+
+def test_mixed_example_is_the_station_the_tests_use(mixed_station_config):
+    path = REPO_ROOT / "config" / "examples" / "mixed-ac-dc.yaml"
+
+    assert load_station_config(path) == mixed_station_config
+
+
 @pytest.mark.parametrize(
     ("change", "expected_message"),
     [

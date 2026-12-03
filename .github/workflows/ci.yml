@@ -51,6 +51,9 @@ jobs:
           curl --fail --silent -X POST http://localhost:8000/api/v1/chargers/CP-1/connectors/1/session \
             -H 'Content-Type: application/json' -d '{"vehicle_max_power_kw": 150}'
 
+      - name: Tests in Docker (as the README tells reviewers to run them)
+        run: docker compose run --rm tests
+
       - name: Logs on failure
         if: failure()
         run: docker compose logs

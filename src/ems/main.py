@@ -1,3 +1,6 @@
+"""Application wiring: builds the station from its config and connects the
+service, the setpoint stream and the HTTP routes."""
+
 import sys
 
 from fastapi import FastAPI

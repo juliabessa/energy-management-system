@@ -1,0 +1,23 @@
+# Minimum power and pausing: three DC chargers that can't run below 40 kW,
+# on a grid too small for all three minimums at once (3 x 40 = 120 > 100 kW).
+# The third vehicle to arrive is paused until there is room for it.
+#
+#   EMS_STATION=examples/minimum-power.yaml docker compose up --build
+
+grid_capacity_kw: 100
+
+chargers:
+  - id: DC-1
+    max_power_kw: 150
+    min_power_kw: 40
+    connectors: 1
+
+  - id: DC-2
+    max_power_kw: 150
+    min_power_kw: 40
+    connectors: 1
+
+  - id: DC-3
+    max_power_kw: 150
+    min_power_kw: 40
+    connectors: 1

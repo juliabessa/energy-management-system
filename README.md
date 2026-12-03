@@ -11,10 +11,12 @@ over a Server-Sent Events stream.
 
 - [Quick start](#quick-start)
 - [Walkthrough](#walkthrough)
+- [Scenarios](#scenarios)
 - [Configuration](#configuration)
 - [API](#api)
 - [Design decisions and trade-offs](#design-decisions-and-trade-offs)
 - [Alternatives considered](#alternatives-considered)
+- [Testing](#testing)
 - [Development](#development)
 
 ## Quick start
@@ -28,9 +30,14 @@ docker compose up --build
 - Health check: <http://localhost:8000/health>
 
 The station starts with the example from the brief: a 400 kW grid connection and
-two 300 kW chargers, each with two CCS connectors. To describe a different
-station, edit [`config/station.yaml`](config/station.yaml) and run
-`docker compose up` again.
+two 300 kW chargers, each with two CCS connectors. To start from another
+station, see [Scenarios](#scenarios).
+
+Run the test suite, also with nothing but Docker:
+
+```bash
+docker compose run --rm tests
+```
 
 ## Walkthrough
 
@@ -93,7 +100,13 @@ curl -X PATCH http://localhost:8000/api/v1/chargers/CP-2/connectors/1/session \
   -H 'Content-Type: application/json' -d '{"requested_power_kw": 80}'
 ```
 
-CP-2 gets the 80 kW it asked for, and CP-1 gets the rest, up to its 300 kW limit.
+CP-2 gets the 80 kW it asked for, and CP-1 gets the rest, up to its 300 kW limit:
+
+```
+id: 3
+event: setpoints
+data: {"seq": 3, "changes": [{"charger_id": "CP-1", "connector": 1, "setpoint_kw": 300.0}, {"charger_id": "CP-2", "connector": 1, "setpoint_kw": 80.0}]}
+```
 
 **5. The first vehicle leaves:**
 
@@ -101,7 +114,14 @@ CP-2 gets the 80 kW it asked for, and CP-1 gets the rest, up to its 300 kW limit
 curl -X DELETE http://localhost:8000/api/v1/chargers/CP-1/connectors/1/session
 ```
 
-The second vehicle can now take everything it asks for.
+Only CP-1's setpoint changes. The second vehicle already gets the 80 kW it
+asks for, so it keeps it, and 320 kW is free for the next arrival:
+
+```
+id: 4
+event: setpoints
+data: {"seq": 4, "changes": [{"charger_id": "CP-1", "connector": 1, "setpoint_kw": 0.0}]}
+```
 
 **6. Check the station** as an operator would:
 
@@ -112,10 +132,78 @@ curl http://localhost:8000/api/v1/station
 This returns the grid capacity, the power allocated and still available, and
 every charger and connector with its state, session and setpoint.
 
+## Scenarios
+
+[`config/`](config/) holds ready-made stations. Pick one with `EMS_STATION`
+(a path inside `config/`):
+
+```bash
+EMS_STATION=examples/mixed-ac-dc.yaml docker compose up --build
+```
+
+In PowerShell: `$env:EMS_STATION="examples/mixed-ac-dc.yaml"; docker compose up --build`.
+
+| File | Station | Shows |
+|---|---|---|
+| [`station.yaml`](config/station.yaml) (default) | The brief's example: 400 kW grid, 2 x 300 kW chargers, 2 connectors each | Sharing, the [Walkthrough](#walkthrough) |
+| [`examples/minimum-power.yaml`](config/examples/minimum-power.yaml) | 100 kW grid, 3 x 150 kW DC chargers that can't run below 40 kW | Pausing when minimum powers don't all fit |
+| [`examples/mixed-ac-dc.yaml`](config/examples/mixed-ac-dc.yaml) | 2000 kW grid, 20 chargers (40 connectors): 10 x AC 22 kW, 6 x DC 150 kW, 4 x DC 300 kW | A large station mixing low and high power |
+
+To try any other layout, edit a file in `config/` (see
+[Configuration](#configuration)) and run `docker compose up` again.
+
+### Minimum power and pausing
+
+```bash
+api=http://localhost:8000/api/v1
+connect() { curl -s -X POST "$api/chargers/$1/connectors/1/session" \
+  -H 'Content-Type: application/json' -d '{"vehicle_max_power_kw": 200}'; }
+
+connect DC-1    # DC-1 100: limited by the grid
+connect DC-2    # DC-1 50, DC-2 50
+connect DC-3    # DC-3 paused: 3 x 40 kW minimums don't fit in 100 kW; it arrived last
+
+# DC-2's demand drops below its charger's 40 kW minimum: DC-2 is paused instead,
+# and DC-3 starts. DC-1 50, DC-3 50.
+curl -s -X PATCH "$api/chargers/DC-2/connectors/1/session" \
+  -H 'Content-Type: application/json' -d '{"requested_power_kw": 30}'
+
+curl -s -X DELETE "$api/chargers/DC-1/connectors/1/session"    # DC-3 100
+```
+
+Paused sessions show `"state": "occupied"` and `"paused": true` in
+`GET /api/v1/station`.
+
+### A large mixed AC/DC station
+
+Plug a car into all 40 connectors (AC cars take 11 kW, DC cars 350 kW):
+
+```bash
+api=http://localhost:8000/api/v1
+for charger in AC22-{1..10} DC150-{1..6} DC300-{1..4}; do
+  case $charger in AC*) kw=11 ;; *) kw=350 ;; esac
+  for connector in 1 2; do
+    curl -s -o /dev/null -X POST "$api/chargers/$charger/connectors/$connector/session" \
+      -H 'Content-Type: application/json' -d "{\"vehicle_max_power_kw\": $kw}"
+  done
+done
+curl -s "$api/setpoints"
+```
+
+Then lower the grid capacity with
+`curl -X PATCH "$api/station" -H 'Content-Type: application/json' -d '{"grid_capacity_kw": 300}'`:
+
+| Grid | AC 22 kW | DC 150 kW | DC 300 kW | Why |
+|---|---|---|---|---|
+| 2000 kW | 11 | 75 | 110 | Each charger type reaches its own limit: AC cars get all they want, each DC 150 splits 150 between its two cars, the DC 300 cars share the rest |
+| 300 kW | 5 | 10 | 10 | The fair level (5) is below the DC chargers' 10 kW minimum, so DC cars are held at 10 and AC cars share the rest |
+| 150 kW | 4.5 | 10 for the 6 oldest, 0 for the rest | 0 | Not every minimum fits: the oldest sessions keep theirs and the 14 newest DC sessions are paused |
+
 ## Configuration
 
 The service reads one YAML file at startup, from the path in `EMS_CONFIG`
-(default `config/station.yaml`; Compose mounts it at `/config/station.yaml`).
+(default `config/station.yaml`). Compose mounts the `config/` folder and loads
+`station.yaml`, or the file named by `EMS_STATION` (see [Scenarios](#scenarios)).
 
 ```yaml
 grid_capacity_kw: 400        # station's grid connection
@@ -242,8 +330,10 @@ the remaining 300 kW.
 ### Real time
 
 Every event recomputes all setpoints synchronously, before the response is
-sent: the allocation is never stale. A station has a handful of connectors, so
-recomputing costs a negligible part of the 1 s budget.
+sent: the allocation is never stale. Recomputing is cheap: in the end-to-end
+test on the 20-charger station, 41 events (40 vehicles connecting, then a grid
+change that moves all 40 setpoints at once) reach the stream in about 70 ms in
+total.
 
 The harder part is reaching the *other* chargers: when a second vehicle
 arrives, the first vehicle's charger must lower its power, but only the
@@ -257,8 +347,8 @@ changes are pushed over Server-Sent Events. I chose SSE over:
 - **WebSockets**, which are two-way, as OCPP is; only server-to-charger push is
   needed here, and SSE does that over plain HTTP.
 
-An end-to-end test checks that changes, including those for chargers that
-sent no event, arrive in under 1 s.
+End-to-end tests check that changes, including those for chargers that sent
+no event, arrive in under 1 s.
 
 ### Rounding
 
@@ -352,6 +442,34 @@ Natural next steps:
 - **A safety margin** on the grid capacity (e.g. allocate 95 %), because
   measured consumption lags behind setpoints.
 
+## Testing
+
+With Docker only:
+
+```bash
+docker compose run --rm tests                 # the whole suite
+docker compose run --rm tests -k allocator    # arguments go to pytest
+```
+
+With [uv](https://docs.astral.sh/uv/): `uv run pytest`.
+
+The tests cover:
+
+- **the allocator**: the brief's scenarios and edge cases; a 20-charger station
+  mixing AC and DC chargers, with results worked out by hand; and Hypothesis
+  property tests on random stations, from 1 charger to 20 of real AC and DC
+  types (limits never exceeded, no power left idle while a session wants more,
+  equal shares, no needless pausing, input order irrelevant);
+- **the API**: every endpoint, error and connector state, over HTTP;
+- **the setpoint stream**: against a real uvicorn server, on the brief's
+  station and on the 20-charger one, including the 1 s delivery target;
+- **configuration**: every validation rule and startup failure, and that every
+  file in `config/` is valid.
+
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint and tests,
+then builds the image with Compose, waits for the health check, runs a smoke
+test and runs the test suite in Docker.
+
 ## Development
 
 Requires [uv](https://docs.astral.sh/uv/). It installs Python 3.14 if needed.
@@ -364,18 +482,3 @@ uv run ruff format .       # format
 
 EMS_CONFIG=config/station.yaml uv run uvicorn ems.main:app_from_env --factory --reload
 ```
-
-The tests cover:
-
-- **the allocator**: the brief's scenarios and edge cases, plus Hypothesis
-  property tests on random stations (limits never exceeded, no power left idle
-  while a session wants more, equal shares, no needless pausing, input order
-  irrelevant);
-- **the API**: every endpoint, error and connector state, over HTTP;
-- **the setpoint stream**: against a real uvicorn server, including the 1 s
-  delivery target;
-- **configuration**: every validation rule and startup failure.
-
-CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint and tests,
-then builds the image with Compose, waits for the health check and runs a
-smoke test.

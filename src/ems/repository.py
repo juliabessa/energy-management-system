@@ -1,3 +1,5 @@
+"""Where the station's state is kept between events."""
+
 from typing import Protocol
 
 from ems.domain.station import Station
