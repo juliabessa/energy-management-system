@@ -1,5 +1,7 @@
 """Domain errors. The API maps NotFoundError to 404 and ConflictError to 409."""
 
+from ems.domain.allocator import ConnectorRef
+
 
 class DomainError(Exception):
     pass
@@ -20,12 +22,15 @@ class UnknownCharger(NotFoundError):
 
 class UnknownConnector(NotFoundError):
     def __init__(self, charger_id: str, connector: int | str):
+        """``connector`` may be a string: whatever the client sent in the URL."""
         super().__init__(f"Charger {charger_id} has no connector {connector}")
 
 
 class ConnectorOccupied(ConflictError):
-    def __init__(self, charger_id: str, connector: int):
-        super().__init__(f"Connector {connector} of charger {charger_id} already has a session")
+    def __init__(self, ref: ConnectorRef):
+        super().__init__(
+            f"Connector {ref.connector} of charger {ref.charger_id} already has a session"
+        )
 
 
 class ChargerUnavailable(ConflictError):
@@ -34,5 +39,7 @@ class ChargerUnavailable(ConflictError):
 
 
 class NoActiveSession(ConflictError):
-    def __init__(self, charger_id: str, connector: int):
-        super().__init__(f"Connector {connector} of charger {charger_id} has no active session")
+    def __init__(self, ref: ConnectorRef):
+        super().__init__(
+            f"Connector {ref.connector} of charger {ref.charger_id} has no active session"
+        )

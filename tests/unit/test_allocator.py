@@ -1,6 +1,6 @@
 import pytest
 
-from ems.domain.allocator import ChargerLimits, SessionDemand, allocate
+from ems.domain.allocator import ChargerLimits, ConnectorRef, SessionDemand, allocate
 
 # The brief's example station: 400 kW grid, 2 x 300 kW chargers, 2 connectors each.
 GRID = 400.0
@@ -11,7 +11,7 @@ STATION = {
 
 
 def session(charger: str, connector: int, requested: float, arrival: int) -> SessionDemand:
-    return SessionDemand(charger, connector, requested_kw=requested, arrival=arrival)
+    return SessionDemand(ConnectorRef(charger, connector), requested_kw=requested, arrival=arrival)
 
 
 def setpoints(grid, chargers, *sessions):

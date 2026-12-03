@@ -5,7 +5,7 @@ import random
 from hypothesis import given
 from hypothesis import strategies as st
 
-from ems.domain.allocator import ChargerLimits, SessionDemand, allocate
+from ems.domain.allocator import ChargerLimits, ConnectorRef, SessionDemand, allocate
 
 EPS = 1e-6
 
@@ -26,15 +26,15 @@ def scenarios(draw):
     plugged = draw(st.lists(st.sampled_from(connectors), unique=True))
     arrivals = draw(st.permutations(range(len(plugged))))
     sessions = [
-        SessionDemand(cp, n, requested_kw=draw(kw), arrival=a)
+        SessionDemand(ConnectorRef(cp, n), requested_kw=draw(kw), arrival=a)
         for (cp, n), a in zip(plugged, arrivals, strict=True)
     ]
     return draw(kw), chargers, sessions
 
 
 def _limits(chargers, sessions):
-    floor = {s.key: chargers[s.charger_id].min_power_kw for s in sessions}
-    cap = {s.key: min(s.requested_kw, chargers[s.charger_id].max_power_kw) for s in sessions}
+    floor = {s.ref: chargers[s.charger_id].min_power_kw for s in sessions}
+    cap = {s.ref: min(s.requested_kw, chargers[s.charger_id].max_power_kw) for s in sessions}
     return floor, cap
 
 
@@ -48,7 +48,7 @@ def test_never_exceeds_grid_charger_or_request(scenario):
     for cp, limits in chargers.items():
         assert sum(v for (c, _), v in result.items() if c == cp) <= limits.max_power_kw + EPS
     for s in sessions:
-        assert 0 <= result[s.key] <= s.requested_kw + EPS
+        assert 0 <= result[s.ref] <= s.requested_kw + EPS
 
 
 @given(scenarios())
@@ -59,7 +59,7 @@ def test_a_session_is_either_off_or_at_least_at_its_chargers_minimum(scenario):
     result = allocate(grid, chargers, sessions).setpoints
 
     for s in sessions:
-        assert result[s.key] == 0 or result[s.key] >= floor[s.key] - EPS
+        assert result[s.ref] == 0 or result[s.ref] >= floor[s.ref] - EPS
 
 
 @given(scenarios())
@@ -71,7 +71,7 @@ def test_a_request_below_the_chargers_minimum_is_paused(scenario):
     for s in sessions:
         limits = chargers[s.charger_id]
         if limits.available and 0 < s.requested_kw < limits.min_power_kw:
-            assert s.key in result.paused
+            assert s.ref in result.paused
 
 
 @given(scenarios())
@@ -81,8 +81,8 @@ def test_unavailable_chargers_and_paused_sessions_get_nothing(scenario):
     result = allocate(grid, chargers, sessions)
 
     for s in sessions:
-        if not chargers[s.charger_id].available or s.key in result.paused:
-            assert result.setpoints[s.key] == 0
+        if not chargers[s.charger_id].available or s.ref in result.paused:
+            assert result.setpoints[s.ref] == 0
 
 
 @given(scenarios())
@@ -98,15 +98,15 @@ def test_a_paused_session_could_not_have_fitted(scenario):
     running = [
         s
         for s in sessions
-        if chargers[s.charger_id].available and s.requested_kw > 0 and s.key not in result.paused
+        if chargers[s.charger_id].available and s.requested_kw > 0 and s.ref not in result.paused
     ]
-    grid_floor = sum(floor[s.key] for s in running)
+    grid_floor = sum(floor[s.ref] for s in running)
     for s in sessions:
-        if s.key not in result.paused or cap[s.key] < floor[s.key]:
+        if s.ref not in result.paused or cap[s.ref] < floor[s.ref]:
             continue
-        charger_floor = sum(floor[r.key] for r in running if r.charger_id == s.charger_id)
-        fits_charger = charger_floor + floor[s.key] <= chargers[s.charger_id].max_power_kw
-        fits_grid = grid_floor + floor[s.key] <= grid
+        charger_floor = sum(floor[r.ref] for r in running if r.charger_id == s.charger_id)
+        fits_charger = charger_floor + floor[s.ref] <= chargers[s.charger_id].max_power_kw
+        fits_grid = grid_floor + floor[s.ref] <= grid
         assert not (fits_charger and fits_grid)
 
 
@@ -121,11 +121,11 @@ def test_no_power_is_left_idle_while_a_running_session_wants_more(scenario):
     grid_spare = grid - sum(sp.values()) > EPS
     for s in sessions:
         running = chargers[s.charger_id].available and s.requested_kw > 0
-        if not running or s.key in result.paused:
+        if not running or s.ref in result.paused:
             continue
         charger_used = sum(v for (c, _), v in sp.items() if c == s.charger_id)
         charger_spare = chargers[s.charger_id].max_power_kw - charger_used > EPS
-        wants_more = cap[s.key] - sp[s.key] > EPS
+        wants_more = cap[s.ref] - sp[s.ref] > EPS
         assert not (wants_more and grid_spare and charger_spare)
 
 
@@ -141,14 +141,14 @@ def test_unconstrained_sessions_get_equal_shares(scenario):
 
     levels = []
     for s in sessions:
-        if sp[s.key] == 0:
+        if sp[s.ref] == 0:
             continue
         charger_used = sum(v for (c, _), v in sp.items() if c == s.charger_id)
         charger_full = chargers[s.charger_id].max_power_kw - charger_used <= EPS
-        at_cap = cap[s.key] - sp[s.key] <= EPS
-        at_floor = sp[s.key] - floor[s.key] <= EPS
+        at_cap = cap[s.ref] - sp[s.ref] <= EPS
+        at_floor = sp[s.ref] - floor[s.ref] <= EPS
         if not (charger_full or at_cap or at_floor):
-            levels.append(sp[s.key])
+            levels.append(sp[s.ref])
 
     assert max(levels, default=0) - min(levels, default=0) <= EPS
 

@@ -7,17 +7,18 @@ overlap or leave a gap.
 
 import asyncio
 from dataclasses import dataclass, field
+from decimal import Decimal
 
-from ems.domain.allocator import SessionKey
+from ems.domain.allocator import ConnectorRef
 from ems.domain.station import Station
-from ems.units import floored_setpoints
+from ems.units import published_setpoints
 
 
 @dataclass(frozen=True, slots=True)
 class SetpointEvent:
     seq: int
     """Increases by 1 per change event; a snapshot carries the latest seq."""
-    setpoints: dict[SessionKey, float]
+    setpoints: dict[ConnectorRef, Decimal]
     """Snapshot: every connector. Change event: only connectors whose setpoint changed."""
     snapshot: bool = False
 
@@ -30,7 +31,7 @@ class Subscription:
 
 class SetpointBroadcaster:
     def __init__(self, station: Station, max_backlog: int = 100):
-        self._published = floored_setpoints(station)
+        self._published = published_setpoints(station)
         self._seq = 0
         self._max_backlog = max_backlog
         self._subscriptions: set[Subscription] = set()
@@ -50,7 +51,7 @@ class SetpointBroadcaster:
     def publish(self, station: Station) -> SetpointEvent | None:
         """Send the connectors whose published setpoint changed. Returns the
         event, or None if nothing changed."""
-        current = floored_setpoints(station)
+        current = published_setpoints(station)
         changes = {k: v for k, v in current.items() if self._published.get(k) != v}
         self._published = current
         if not changes:

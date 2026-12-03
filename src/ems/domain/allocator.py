@@ -20,9 +20,14 @@ import math
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from typing import NamedTuple
 
-type SessionKey = tuple[str, int]
-"""(charger_id, connector number)."""
+
+class ConnectorRef(NamedTuple):
+    """One connector of one charger: CP-1 connector 2 is ("CP-1", 2)."""
+
+    charger_id: str
+    connector: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,22 +39,21 @@ class ChargerLimits:
 
 @dataclass(frozen=True, slots=True)
 class SessionDemand:
-    charger_id: str
-    connector: int
+    ref: ConnectorRef
     requested_kw: float
     arrival: int
     """Monotonic arrival order; a higher value is a newer session."""
 
     @property
-    def key(self) -> SessionKey:
-        return (self.charger_id, self.connector)
+    def charger_id(self) -> str:
+        return self.ref.charger_id
 
 
 @dataclass(frozen=True, slots=True)
 class Allocation:
-    setpoints: dict[SessionKey, float]
+    setpoints: dict[ConnectorRef, float]
     """kW per session; every session passed in has an entry."""
-    paused: frozenset[SessionKey]
+    paused: frozenset[ConnectorRef]
     """Sessions held at 0 kW because their charger's minimum power is above
     their request, or does not fit within the charger or the grid."""
 
@@ -60,14 +64,14 @@ def allocate(
     sessions: Iterable[SessionDemand],
 ) -> Allocation:
     sessions = list(sessions)
-    setpoints: dict[SessionKey, float] = {s.key: 0.0 for s in sessions}
+    setpoints: dict[ConnectorRef, float] = {s.ref: 0.0 for s in sessions}
 
     active = [s for s in sessions if chargers[s.charger_id].available and s.requested_kw > 0]
-    floor = {s.key: chargers[s.charger_id].min_power_kw for s in active}
-    cap = {s.key: min(s.requested_kw, chargers[s.charger_id].max_power_kw) for s in active}
+    floor = {s.ref: chargers[s.charger_id].min_power_kw for s in active}
+    cap = {s.ref: min(s.requested_kw, chargers[s.charger_id].max_power_kw) for s in active}
 
-    below_minimum = {s.key for s in active if cap[s.key] < floor[s.key]}
-    candidates = [s for s in active if s.key not in below_minimum]
+    below_minimum = {s.ref for s in active if cap[s.ref] < floor[s.ref]}
+    candidates = [s for s in active if s.ref not in below_minimum]
     running, paused = _admit_oldest_first(grid_capacity_kw, chargers, candidates, floor)
     paused |= below_minimum
 
@@ -77,15 +81,15 @@ def allocate(
     for s in running:
         by_charger[s.charger_id].append(s)
     for charger_id, group in by_charger.items():
-        bounds = [(floor[s.key], cap[s.key]) for s in group]
+        bounds = [(floor[s.ref], cap[s.ref]) for s in group]
         charger_level = _water_level(bounds, chargers[charger_id].max_power_kw)
         for s in group:
-            cap[s.key] = _fill(floor[s.key], cap[s.key], charger_level)
+            cap[s.ref] = _fill(floor[s.ref], cap[s.ref], charger_level)
 
-    bounds = [(floor[s.key], cap[s.key]) for s in running]
+    bounds = [(floor[s.ref], cap[s.ref]) for s in running]
     grid_level = _water_level(bounds, grid_capacity_kw)
     for s in running:
-        setpoints[s.key] = _fill(floor[s.key], cap[s.key], grid_level)
+        setpoints[s.ref] = _fill(floor[s.ref], cap[s.ref], grid_level)
 
     return Allocation(setpoints=setpoints, paused=frozenset(paused))
 
@@ -94,17 +98,17 @@ def _admit_oldest_first(
     grid_capacity_kw: float,
     chargers: Mapping[str, ChargerLimits],
     active: list[SessionDemand],
-    floor: Mapping[SessionKey, float],
-) -> tuple[list[SessionDemand], set[SessionKey]]:
+    floor: Mapping[ConnectorRef, float],
+) -> tuple[list[SessionDemand], set[ConnectorRef]]:
     """Admit sessions oldest first while their floors still fit within their
     charger and the grid; pause the rest."""
     running: list[SessionDemand] = []
-    paused: set[SessionKey] = set()
+    paused: set[ConnectorRef] = set()
     charger_floor: dict[str, float] = defaultdict(float)
     grid_floor = 0.0
 
     for s in sorted(active, key=lambda s: s.arrival):
-        need = floor[s.key]
+        need = floor[s.ref]
         fits_charger = charger_floor[s.charger_id] + need <= chargers[s.charger_id].max_power_kw
         fits_grid = grid_floor + need <= grid_capacity_kw
         if fits_charger and fits_grid:
@@ -112,7 +116,7 @@ def _admit_oldest_first(
             charger_floor[s.charger_id] += need
             grid_floor += need
         else:
-            paused.add(s.key)
+            paused.add(s.ref)
 
     return running, paused
 
