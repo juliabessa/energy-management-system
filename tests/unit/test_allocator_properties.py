@@ -33,7 +33,7 @@ def scenarios(draw):
 
 
 def _limits(chargers, sessions):
-    floor = {s.key: min(chargers[s.charger_id].min_power_kw, s.requested_kw) for s in sessions}
+    floor = {s.key: chargers[s.charger_id].min_power_kw for s in sessions}
     cap = {s.key: min(s.requested_kw, chargers[s.charger_id].max_power_kw) for s in sessions}
     return floor, cap
 
@@ -52,7 +52,7 @@ def test_never_exceeds_grid_charger_or_request(scenario):
 
 
 @given(scenarios())
-def test_a_session_is_either_off_or_at_least_at_its_floor(scenario):
+def test_a_session_is_either_off_or_at_least_at_its_chargers_minimum(scenario):
     grid, chargers, sessions = scenario
     floor, _ = _limits(chargers, sessions)
 
@@ -60,6 +60,18 @@ def test_a_session_is_either_off_or_at_least_at_its_floor(scenario):
 
     for s in sessions:
         assert result[s.key] == 0 or result[s.key] >= floor[s.key] - EPS
+
+
+@given(scenarios())
+def test_a_request_below_the_chargers_minimum_is_paused(scenario):
+    grid, chargers, sessions = scenario
+
+    result = allocate(grid, chargers, sessions)
+
+    for s in sessions:
+        limits = chargers[s.charger_id]
+        if limits.available and 0 < s.requested_kw < limits.min_power_kw:
+            assert s.key in result.paused
 
 
 @given(scenarios())
@@ -75,10 +87,11 @@ def test_unavailable_chargers_and_paused_sessions_get_nothing(scenario):
 
 @given(scenarios())
 def test_a_paused_session_could_not_have_fitted(scenario):
-    """Un-pausing any paused session would break its charger's or the grid's
-    minimum-power budget, so nobody is paused needlessly."""
+    """A paused session either requests less than its charger's minimum, or
+    un-pausing it would break its charger's or the grid's minimum-power budget,
+    so nobody is paused needlessly."""
     grid, chargers, sessions = scenario
-    floor, _ = _limits(chargers, sessions)
+    floor, cap = _limits(chargers, sessions)
 
     result = allocate(grid, chargers, sessions)
 
@@ -89,7 +102,7 @@ def test_a_paused_session_could_not_have_fitted(scenario):
     ]
     grid_floor = sum(floor[s.key] for s in running)
     for s in sessions:
-        if s.key not in result.paused:
+        if s.key not in result.paused or cap[s.key] < floor[s.key]:
             continue
         charger_floor = sum(floor[r.key] for r in running if r.charger_id == s.charger_id)
         fits_charger = charger_floor + floor[s.key] <= chargers[s.charger_id].max_power_kw

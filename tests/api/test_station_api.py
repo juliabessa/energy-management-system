@@ -159,6 +159,28 @@ class TestChargerAvailability:
         assert response.json()["detail"] == "Charger CP-1 is unavailable"
 
 
+def test_request_below_charger_minimum_is_paused():
+    config = StationConfig(
+        grid_capacity_kw=400,
+        chargers=[ChargerConfig(id="A", max_power_kw=300, min_power_kw=50, connectors=1)],
+    )
+    client = TestClient(create_app(config))
+    connect(client, "A", 1, 300)
+
+    body = client.patch(session_url("A", 1), json={"requested_power_kw": 5}).json()
+
+    assert (body["state"], body["setpoint_kw"], body["session"]["paused"]) == ("occupied", 0, True)
+
+
+def test_setpoint_that_rounds_down_to_zero_is_reported_as_occupied(client):
+    connect(client, "CP-1", 1, 300)
+
+    client.patch("/api/v1/station", json={"grid_capacity_kw": 0.004})
+    connector = client.get("/api/v1/station").json()["chargers"][0]["connectors"][0]
+
+    assert (connector["state"], connector["setpoint_kw"]) == ("occupied", 0)
+
+
 def test_paused_session_is_reported_as_occupied_and_paused():
     config = StationConfig(
         grid_capacity_kw=100,
@@ -184,6 +206,8 @@ class TestErrors:
             ("post", session_url("CP-9", 1), "Unknown charger: CP-9"),
             ("post", session_url("CP-1", 3), "Charger CP-1 has no connector 3"),
             ("patch", session_url("CP-1", 0), "Charger CP-1 has no connector 0"),
+            ("post", session_url("CP-1", "abc"), "Charger CP-1 has no connector abc"),
+            ("delete", session_url("CP-1", "1.5"), "Charger CP-1 has no connector 1.5"),
             ("delete", session_url("CP-9", 1), "Unknown charger: CP-9"),
             ("put", "/api/v1/chargers/CP-9/status", "Unknown charger: CP-9"),
         ],
@@ -229,3 +253,23 @@ class TestErrors:
     )
     def test_invalid_bodies_are_422(self, client, method, url, body):
         assert client.request(method, url, json=body).status_code == 422
+
+    @pytest.mark.parametrize(
+        ("method", "url", "raw_body"),
+        [
+            ("patch", "/api/v1/station", '{"grid_capacity_kw": Infinity}'),
+            ("post", session_url("CP-1", 1), '{"vehicle_max_power_kw": Infinity}'),
+            ("post", session_url("CP-1", 1), '{"vehicle_max_power_kw": NaN}'),
+            ("patch", session_url("CP-2", 1), '{"requested_power_kw": Infinity}'),
+        ],
+    )
+    def test_infinity_and_nan_are_422(self, client, method, url, raw_body):
+        # Not valid JSON, but Python's parser accepts them, so the API must reject them.
+        connect(client, "CP-2", 1, 100)  # a session to PATCH, so that case isn't a 409
+
+        response = client.request(
+            method, url, content=raw_body, headers={"Content-Type": "application/json"}
+        )
+
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["msg"] == "Input should be a finite number"

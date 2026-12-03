@@ -3,7 +3,7 @@ so on a single worker each event is applied atomically."""
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Path, Request, status
 from fastapi.responses import StreamingResponse
 
 from ems.api.presenters import (
@@ -23,6 +23,7 @@ from ems.api.schemas import (
     StationStatus,
 )
 from ems.api.sse import setpoint_events
+from ems.domain.errors import UnknownConnector
 from ems.services import StationService
 
 router = APIRouter(prefix="/api/v1")
@@ -38,6 +39,19 @@ def _service(request: Request) -> StationService:
 
 
 Service = Annotated[StationService, Depends(_service)]
+
+
+def _connector_number(
+    charger_id: str, connector: Annotated[str, Path(description="Connector number, 1..n")]
+) -> int:
+    """A connector that isn't a number is just an unknown connector: 404, like
+    connector 99, rather than a validation error."""
+    if connector.isascii() and connector.isdigit():
+        return int(connector)
+    raise UnknownConnector(charger_id, connector)
+
+
+ConnectorNumber = Annotated[int, Depends(_connector_number)]
 
 
 # ---- ops ----
@@ -107,7 +121,7 @@ async def set_charger_status(
     responses=_ERRORS,
 )
 async def connect(
-    charger_id: str, connector: int, body: SessionStart, service: Service
+    charger_id: str, connector: ConnectorNumber, body: SessionStart, service: Service
 ) -> ConnectorStatus:
     """A vehicle connects. It starts by requesting its full power limit."""
     station = service.connect(charger_id, connector, body.vehicle_max_power_kw)
@@ -118,7 +132,7 @@ async def connect(
     "/chargers/{charger_id}/connectors/{connector}/session", tags=["chargers"], responses=_ERRORS
 )
 async def request_power(
-    charger_id: str, connector: int, body: PowerRequest, service: Service
+    charger_id: str, connector: ConnectorNumber, body: PowerRequest, service: Service
 ) -> ConnectorStatus:
     """The vehicle's power demand changed, e.g. along its charging curve."""
     station = service.request_power(charger_id, connector, body.requested_power_kw)
@@ -128,7 +142,9 @@ async def request_power(
 @router.delete(
     "/chargers/{charger_id}/connectors/{connector}/session", tags=["chargers"], responses=_ERRORS
 )
-async def disconnect(charger_id: str, connector: int, service: Service) -> ConnectorStatus:
+async def disconnect(
+    charger_id: str, connector: ConnectorNumber, service: Service
+) -> ConnectorStatus:
     """The vehicle disconnects. Its power goes to the other sessions."""
     station = service.disconnect(charger_id, connector)
     return present_connector(station, charger_id, connector)

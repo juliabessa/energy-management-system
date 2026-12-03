@@ -188,9 +188,26 @@ class TestMinimumPower:
         assert result.setpoints == {("A", 1): 50, ("B", 1): 0, ("C", 1): 50}
         assert result.paused == {("B", 1)}
 
-    def test_request_below_charger_minimum_is_served_as_requested(self):
+    def test_request_below_charger_minimum_is_paused(self):
+        chargers = {"A": ChargerLimits(300, min_power_kw=40), "B": ChargerLimits(300)}
+
+        result = allocate(100, chargers, [session("A", 1, 10, 1), session("B", 1, 300, 2)])
+
+        assert result.setpoints == {("A", 1): 0, ("B", 1): 100}
+        assert result.paused == {("A", 1)}
+
+    def test_request_at_charger_minimum_is_served(self):
         chargers = {"A": ChargerLimits(300, min_power_kw=40)}
 
-        result = setpoints(GRID, chargers, session("A", 1, 10, 1))
+        result = allocate(GRID, chargers, [session("A", 1, 40, 1)])
 
-        assert result == {("A", 1): 10}
+        assert result.setpoints == {("A", 1): 40}
+        assert result.paused == frozenset()
+
+    def test_session_is_paused_when_grid_drops_below_charger_minimum(self):
+        chargers = {"A": ChargerLimits(300, min_power_kw=40)}
+
+        result = allocate(30, chargers, [session("A", 1, 300, 1)])
+
+        assert result.setpoints == {("A", 1): 0}
+        assert result.paused == {("A", 1)}

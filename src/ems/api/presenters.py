@@ -3,17 +3,19 @@
 from decimal import Decimal
 
 from ems.api.schemas import ChargerStatus, ConnectorStatus, SessionStatus, Setpoint, StationStatus
-from ems.domain.station import Station
+from ems.domain.station import ConnectorState, Station
 from ems.units import floor_kw, floored_setpoints
 
 
 def present_connector(station: Station, charger_id: str, connector: int) -> ConnectorStatus:
-    session = station.chargers[charger_id].connectors[connector]
+    charger = station.chargers[charger_id]
+    session = charger.connectors[connector]
+    setpoint_kw = float(floor_kw(station.setpoint(charger_id, connector)))
     return ConnectorStatus(
         charger_id=charger_id,
         connector=connector,
-        state=station.connector_state(charger_id, connector),
-        setpoint_kw=float(floor_kw(station.setpoint(charger_id, connector))),
+        state=ConnectorState.of(charger, connector, setpoint_kw),
+        setpoint_kw=setpoint_kw,
         session=None
         if session is None
         else SessionStatus(

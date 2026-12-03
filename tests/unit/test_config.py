@@ -78,6 +78,7 @@ def test_shipped_config_is_the_briefs_example_station():
             "chargers[0].conectors: Extra inputs are not permitted",
         ),
         (("grid_capacity_kw: 150\n", ""), "grid_capacity_kw: Field required"),
+        (("max_power_kw: 50", "max_power_kw: .inf"), "chargers[0].max_power_kw: Input should be"),
     ],
 )
 def test_invalid_config_names_the_field_and_problem(tmp_path, change, expected_message):

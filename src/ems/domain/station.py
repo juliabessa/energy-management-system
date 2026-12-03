@@ -23,6 +23,16 @@ class ConnectorState(StrEnum):
     CHARGING = "charging"
     UNAVAILABLE = "unavailable"
 
+    @classmethod
+    def of(cls, charger: Charger, connector: int, setpoint_kw: float) -> ConnectorState:
+        """State from the setpoint as published: a setpoint that rounds down to
+        0 kW is reported as occupied, not charging."""
+        if not charger.available:
+            return cls.UNAVAILABLE
+        if charger.connectors[connector] is None:
+            return cls.AVAILABLE
+        return cls.CHARGING if setpoint_kw > 0 else cls.OCCUPIED
+
 
 @dataclass
 class Session:
@@ -102,17 +112,6 @@ class Station:
 
     def is_paused(self, charger_id: str, connector: int) -> bool:
         return (charger_id, connector) in self.allocation.paused
-
-    def connector_state(self, charger_id: str, connector: int) -> ConnectorState:
-        charger = self._charger(charger_id)
-        self._check_connector(charger, connector)
-        if not charger.available:
-            return ConnectorState.UNAVAILABLE
-        if charger.connectors[connector] is None:
-            return ConnectorState.AVAILABLE
-        if self.setpoint(charger_id, connector) > 0:
-            return ConnectorState.CHARGING
-        return ConnectorState.OCCUPIED
 
     # ---- internals ----
 
