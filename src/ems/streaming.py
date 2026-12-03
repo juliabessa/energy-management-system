@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from ems.domain.allocator import ConnectorRef
 from ems.domain.station import Station
-from ems.units import published_setpoints
+from ems.view import StationView
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,7 +31,7 @@ class Subscription:
 
 class SetpointBroadcaster:
     def __init__(self, station: Station, max_backlog: int = 100):
-        self._published = published_setpoints(station)
+        self._published = StationView.of(station).setpoints()
         self._seq = 0
         self._max_backlog = max_backlog
         self._subscriptions: set[Subscription] = set()
@@ -49,9 +49,9 @@ class SetpointBroadcaster:
         self._subscriptions.discard(sub)
 
     def publish(self, station: Station) -> SetpointEvent | None:
-        """Send the connectors whose published setpoint changed. Returns the
-        event, or None if nothing changed."""
-        current = published_setpoints(station)
+        """Send the connectors whose Setpoint in the Station view changed.
+        Returns the event, or None if nothing changed."""
+        current = StationView.of(station).setpoints()
         changes = {k: v for k, v in current.items() if self._published.get(k) != v}
         self._published = current
         if not changes:

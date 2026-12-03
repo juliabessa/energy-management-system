@@ -1,5 +1,8 @@
 """The station's live state. Every change recomputes the allocation before it
-returns, so ``Station.allocation`` is always consistent with the state."""
+returns, so ``Station.allocation`` is always consistent with the state.
+
+``allocation`` holds raw, unrounded values. What chargers and operators see is
+the Station view (``ems.view``), which rounds them."""
 
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
@@ -27,24 +30,6 @@ class Availability(StrEnum):
 
     AVAILABLE = "available"
     UNAVAILABLE = "unavailable"
-
-
-class ConnectorState(StrEnum):
-    AVAILABLE = "available"
-    OCCUPIED = "occupied"
-    """A vehicle is connected but gets 0 kW: it requests 0, or it is paused."""
-    CHARGING = "charging"
-    UNAVAILABLE = "unavailable"
-
-    @classmethod
-    def of(cls, charger_available: bool, has_session: bool, setpoint_kw: float) -> ConnectorState:
-        """Pass the setpoint as published, so one that rounds down to 0 kW is
-        reported as occupied, not charging."""
-        if not charger_available:
-            return cls.UNAVAILABLE
-        if not has_session:
-            return cls.AVAILABLE
-        return cls.CHARGING if setpoint_kw > 0 else cls.OCCUPIED
 
 
 @dataclass
@@ -143,12 +128,6 @@ class Station:
         if ref.connector not in charger.connectors:
             raise UnknownConnector(ref.charger_id, ref.connector)
         return charger.connectors[ref.connector]
-
-    def setpoint(self, ref: ConnectorRef) -> float:
-        return self.allocation.setpoints.get(ref, 0.0)
-
-    def is_paused(self, ref: ConnectorRef) -> bool:
-        return ref in self.allocation.paused
 
     # ---- internals ----
 

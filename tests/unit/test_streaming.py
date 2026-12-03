@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 
 import pytest
 
@@ -42,6 +43,16 @@ class TestBroadcaster:
         first, second = sub.queue.get_nowait(), sub.queue.get_nowait()
         assert (first.seq, first.setpoints) == (1, {("CP-1", 1): 300})
         assert (second.seq, second.setpoints) == (2, {("CP-1", 1): 200, ("CP-2", 1): 200})
+
+    def test_streamed_setpoints_are_rounded_down(self, station, broadcaster):
+        _, sub = broadcaster.subscribe()
+
+        for ref in (ConnectorRef("CP-1", 1), ConnectorRef("CP-1", 2), ConnectorRef("CP-2", 1)):
+            station.connect(ref, 300)
+        broadcaster.publish(station)
+
+        # 400 / 3 = 133.333...: never rounded up to 133.34.
+        assert set(sub.queue.get_nowait().setpoints.values()) == {Decimal("133.33")}
 
     def test_publishes_nothing_when_no_setpoint_changed(self, station, broadcaster):
         _, sub = broadcaster.subscribe()

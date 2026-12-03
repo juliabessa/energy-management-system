@@ -301,14 +301,19 @@ src/ems/
     allocator.py   the allocation algorithm
     station.py     live state; every change recomputes the allocation
     errors.py      domain errors (mapped to 404 / 409)
+  view.py          the Station view: what chargers and operators see
+                   (rounded setpoints, connector states, totals)
   services.py      one use case per event: load, apply, save, publish
   streaming.py     setpoint change detection and fan-out to subscribers
   repository.py    in-memory station storage
-  units.py         rounding of published values
   config.py        YAML loading and validation
   api/             FastAPI routes, schemas, SSE framing, error mapping
   main.py          app factory
 ```
+
+REST responses and the setpoint stream are both built from the Station view,
+so they always publish the same values. Domain terms are defined in
+[`GLOSSARY.md`](GLOSSARY.md).
 
 ### Out of scope
 

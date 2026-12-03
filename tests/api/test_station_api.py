@@ -172,13 +172,15 @@ def test_request_below_charger_minimum_is_paused():
     assert (body["state"], body["setpoint_kw"], body["session"]["paused"]) == ("occupied", 0, True)
 
 
-def test_setpoint_that_rounds_down_to_zero_is_reported_as_occupied(client):
-    connect(client, "CP-1", 1, 300)
+def test_rest_and_stream_publish_the_same_setpoints(client):
+    for charger, connector in [("CP-1", 1), ("CP-1", 2), ("CP-2", 1)]:
+        connect(client, charger, connector, 300)
 
-    client.patch("/api/v1/station", json={"grid_capacity_kw": 0.004})
-    connector = client.get("/api/v1/station").json()["chargers"][0]["connectors"][0]
+    snapshot, _ = client.app.state.broadcaster.subscribe()
+    streamed = {ref: float(kw) for ref, kw in snapshot.setpoints.items()}
 
-    assert (connector["state"], connector["setpoint_kw"]) == ("occupied", 0)
+    assert streamed == setpoints(client)
+    assert streamed[("CP-1", 1)] == 133.33
 
 
 def test_paused_session_is_reported_as_occupied_and_paused():

@@ -4,7 +4,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 
-from ems.api.presenters import to_setpoint_list
+from ems.api.presenters import present_setpoints
 from ems.streaming import SetpointBroadcaster, SetpointEvent
 
 KEEPALIVE_SECONDS = 15.0
@@ -33,5 +33,5 @@ async def setpoint_events(
 
 def format_event(event: SetpointEvent) -> str:
     kind, key = ("snapshot", "setpoints") if event.snapshot else ("setpoints", "changes")
-    data = {"seq": event.seq, key: [s.model_dump() for s in to_setpoint_list(event.setpoints)]}
+    data = {"seq": event.seq, key: [s.model_dump() for s in present_setpoints(event.setpoints)]}
     return f"id: {event.seq}\nevent: {kind}\ndata: {json.dumps(data)}\n\n"
