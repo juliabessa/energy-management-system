@@ -40,8 +40,8 @@ class StationConfig(BaseModel):
 
     @model_validator(mode="after")
     def _unique_charger_ids(self) -> Self:
-        ids = [c.id for c in self.chargers]
-        duplicates = sorted({i for i in ids if ids.count(i) > 1})
+        ids = [charger.id for charger in self.chargers]
+        duplicates = sorted({charger_id for charger_id in ids if ids.count(charger_id) > 1})
         if duplicates:
             raise ValueError(f"duplicate charger ids: {', '.join(duplicates)}")
         return self
@@ -58,17 +58,17 @@ def load_station_config(path: Path) -> StationConfig:
         raise ConfigError(
             f"Station config not found: {path} (set {CONFIG_ENV_VAR} to its path)"
         ) from None
-    except yaml.YAMLError as e:
-        raise ConfigError(f"Station config {path} is not valid YAML:\n{e}") from None
+    except yaml.YAMLError as error:
+        raise ConfigError(f"Station config {path} is not valid YAML:\n{error}") from None
 
     if not isinstance(raw, dict):
         raise ConfigError(f"Station config {path} must be a YAML mapping, got: {raw!r}")
 
     try:
         return StationConfig.model_validate(raw)
-    except ValidationError as e:
+    except ValidationError as error:
         problems = "\n".join(
-            f"  - {_location(err['loc'])}: {err['msg']}" for err in e.errors(include_url=False)
+            f"  - {_location(err['loc'])}: {err['msg']}" for err in error.errors(include_url=False)
         )
         raise ConfigError(f"Station config {path} is invalid:\n{problems}") from None
 

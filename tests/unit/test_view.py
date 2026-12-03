@@ -43,7 +43,10 @@ class TestRounding:
 
         # 400 / 3 = 133.333...: never rounded up to 133.34.
         assert view.connector(CP1_1).setpoint_kw == Decimal("133.33")
-        assert [c.allocated_kw for c in view.chargers] == [Decimal("266.66"), Decimal("133.33")]
+        assert [charger.allocated_kw for charger in view.chargers] == [
+            Decimal("266.66"),
+            Decimal("133.33"),
+        ]
         assert (view.allocated_kw, view.available_kw) == (Decimal("399.99"), Decimal("0.01"))
 
     @pytest.mark.parametrize(
@@ -75,7 +78,9 @@ class TestRounding:
         assert view.available_kw >= 0
         for charger in view.chargers:
             assert charger.allocated_kw <= charger.max_power_kw
-            assert charger.allocated_kw == sum(c.setpoint_kw for c in charger.connectors)
+            assert charger.allocated_kw == sum(
+                connector.setpoint_kw for connector in charger.connectors
+            )
 
 
 class TestConnectorState:

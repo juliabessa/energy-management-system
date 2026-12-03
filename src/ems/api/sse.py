@@ -33,5 +33,8 @@ async def setpoint_events(
 
 def format_event(event: SetpointEvent) -> str:
     kind, key = ("snapshot", "setpoints") if event.snapshot else ("setpoints", "changes")
-    data = {"seq": event.seq, key: [s.model_dump() for s in present_setpoints(event.setpoints)]}
+    data = {
+        "seq": event.seq,
+        key: [setpoint.model_dump() for setpoint in present_setpoints(event.setpoints)],
+    }
     return f"id: {event.seq}\nevent: {kind}\ndata: {json.dumps(data)}\n\n"

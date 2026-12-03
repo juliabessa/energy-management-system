@@ -66,36 +66,44 @@ class StationView:
 
     @classmethod
     def of(cls, station: Station) -> StationView:
-        chargers = tuple(_charger_view(c, station.allocation) for c in station.chargers.values())
+        chargers = tuple(
+            _charger_view(charger, station.allocation) for charger in station.chargers.values()
+        )
         grid = _exact(station.grid_capacity_kw)
-        allocated = sum((c.allocated_kw for c in chargers), Decimal(0))
+        allocated = sum((charger.allocated_kw for charger in chargers), Decimal(0))
         return cls(grid, allocated, grid - allocated, chargers)
 
     def charger(self, charger_id: str) -> ChargerView:
-        for c in self.chargers:
-            if c.id == charger_id:
-                return c
+        for charger in self.chargers:
+            if charger.id == charger_id:
+                return charger
         raise UnknownCharger(charger_id)
 
     def connector(self, ref: ConnectorRef) -> ConnectorView:
-        for c in self.charger(ref.charger_id).connectors:
-            if c.ref == ref:
-                return c
+        for connector in self.charger(ref.charger_id).connectors:
+            if connector.ref == ref:
+                return connector
         raise UnknownConnector(ref.charger_id, ref.connector)
 
     def setpoints(self) -> dict[ConnectorRef, Decimal]:
         """Every Connector's Setpoint, in charger then connector order."""
-        return {c.ref: c.setpoint_kw for ch in self.chargers for c in ch.connectors}
+        return {
+            connector.ref: connector.setpoint_kw
+            for charger in self.chargers
+            for connector in charger.connectors
+        }
 
 
 def _charger_view(charger: Charger, allocation: Allocation) -> ChargerView:
-    connectors = tuple(_connector_view(charger, n, allocation) for n in sorted(charger.connectors))
+    connectors = tuple(
+        _connector_view(charger, number, allocation) for number in sorted(charger.connectors)
+    )
     return ChargerView(
         id=charger.id,
         availability=charger.availability,
         max_power_kw=_exact(charger.max_power_kw),
         min_power_kw=_exact(charger.min_power_kw),
-        allocated_kw=sum((c.setpoint_kw for c in connectors), Decimal(0)),
+        allocated_kw=sum((connector.setpoint_kw for connector in connectors), Decimal(0)),
         connectors=connectors,
     )
 

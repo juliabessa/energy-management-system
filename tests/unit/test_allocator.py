@@ -91,7 +91,9 @@ class TestSharing:
 
     def test_full_station_splits_evenly(self):
         connectors = [("CP-1", 1), ("CP-1", 2), ("CP-2", 1), ("CP-2", 2)]
-        sessions = [session(cp, n, 300, arrival=i) for i, (cp, n) in enumerate(connectors)]
+        sessions = [
+            session(cp, number, 300, arrival=index) for index, (cp, number) in enumerate(connectors)
+        ]
 
         result = setpoints(GRID, STATION, *sessions)
 

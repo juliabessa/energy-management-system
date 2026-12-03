@@ -51,7 +51,10 @@ def next_event(lines: Iterator[str]) -> tuple[str, dict]:
 
 
 def changes(data: dict) -> dict[tuple[str, int], float]:
-    return {(c["charger_id"], c["connector"]): c["setpoint_kw"] for c in data["changes"]}
+    return {
+        (change["charger_id"], change["connector"]): change["setpoint_kw"]
+        for change in data["changes"]
+    }
 
 
 def test_stream_pushes_every_affected_setpoint_within_one_second(server):

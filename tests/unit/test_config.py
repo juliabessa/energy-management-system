@@ -47,7 +47,9 @@ def test_shipped_config_is_the_briefs_example_station():
     config = load_station_config(REPO_ROOT / "config" / "station.yaml")
 
     assert config.grid_capacity_kw == 400
-    assert [(c.id, c.max_power_kw, c.connectors) for c in config.chargers] == [
+    assert [
+        (charger.id, charger.max_power_kw, charger.connectors) for charger in config.chargers
+    ] == [
         ("CP-1", 300, 2),
         ("CP-2", 300, 2),
     ]
@@ -84,11 +86,11 @@ def test_shipped_config_is_the_briefs_example_station():
 def test_invalid_config_names_the_field_and_problem(tmp_path, change, expected_message):
     path = write(tmp_path, VALID.replace(*change))
 
-    with pytest.raises(ConfigError, match="is invalid") as e:
+    with pytest.raises(ConfigError, match="is invalid") as error:
         load_station_config(path)
 
-    assert expected_message in str(e.value)
-    assert str(path) in str(e.value)
+    assert expected_message in str(error.value)
+    assert str(path) in str(error.value)
 
 
 def test_duplicate_charger_ids_are_rejected(tmp_path):
@@ -121,10 +123,10 @@ def test_empty_file(tmp_path):
 def test_app_refuses_to_start_on_invalid_config(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("EMS_CONFIG", str(write(tmp_path, "grid_capacity_kw: -5\n")))
 
-    with pytest.raises(SystemExit) as e:
+    with pytest.raises(SystemExit) as exit_info:
         app_from_env()
 
-    assert e.value.code == 1
+    assert exit_info.value.code == 1
     assert "grid_capacity_kw: Input should be greater than 0" in capsys.readouterr().err
 
 

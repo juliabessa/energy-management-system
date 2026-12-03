@@ -24,8 +24,8 @@ def connect(client, charger, connector, vehicle_max_kw):
 
 def setpoints(client) -> dict[tuple[str, int], float]:
     return {
-        (s["charger_id"], s["connector"]): s["setpoint_kw"]
-        for s in client.get("/api/v1/setpoints").json()
+        (setpoint["charger_id"], setpoint["connector"]): setpoint["setpoint_kw"]
+        for setpoint in client.get("/api/v1/setpoints").json()
     }
 
 
@@ -68,7 +68,7 @@ class TestStationStatus:
             0,
             400,
         )
-        assert [c["id"] for c in body["chargers"]] == ["CP-1", "CP-2"]
+        assert [charger["id"] for charger in body["chargers"]] == ["CP-1", "CP-2"]
         connector = body["chargers"][0]["connectors"][0]
         assert connector == {
             "charger_id": "CP-1",
@@ -88,7 +88,7 @@ class TestStationStatus:
         assert set(setpoints(client).values()) == {133.33, 0}
         assert body["allocated_kw"] == 399.99
         assert body["available_kw"] == 0.01
-        assert [c["allocated_kw"] for c in body["chargers"]] == [266.66, 133.33]
+        assert [charger["allocated_kw"] for charger in body["chargers"]] == [266.66, 133.33]
 
     def test_grid_capacity_update_recomputes_setpoints(self, client):
         connect(client, "CP-1", 1, 300)

@@ -66,7 +66,7 @@ class Station:
 
     @classmethod
     def create(cls, grid_capacity_kw: float, chargers: Iterable[Charger]) -> Station:
-        return cls(grid_capacity_kw, {c.id: c for c in chargers})
+        return cls(grid_capacity_kw, {charger.id: charger for charger in chargers})
 
     # ---- events ----
 
@@ -119,9 +119,9 @@ class Station:
         """Every connector (or every connector of one charger), in charger then
         connector order."""
         chargers = self.chargers.values() if charger_id is None else [self.charger(charger_id)]
-        for c in chargers:
-            for n in sorted(c.connectors):
-                yield ConnectorRef(c.id, n)
+        for charger in chargers:
+            for number in sorted(charger.connectors):
+                yield ConnectorRef(charger.id, number)
 
     def session_at(self, ref: ConnectorRef) -> Session | None:
         charger = self.charger(ref.charger_id)
@@ -139,13 +139,15 @@ class Station:
 
     def _reallocate(self) -> None:
         limits = {
-            c.id: ChargerLimits(c.max_power_kw, c.min_power_kw, c.available)
-            for c in self.chargers.values()
+            charger.id: ChargerLimits(charger.max_power_kw, charger.min_power_kw, charger.available)
+            for charger in self.chargers.values()
         }
         demands = [
-            SessionDemand(ConnectorRef(c.id, n), s.requested_power_kw, s.arrival)
-            for c in self.chargers.values()
-            for n, s in c.connectors.items()
-            if s is not None
+            SessionDemand(
+                ConnectorRef(charger.id, number), session.requested_power_kw, session.arrival
+            )
+            for charger in self.chargers.values()
+            for number, session in charger.connectors.items()
+            if session is not None
         ]
         self.allocation = allocate(self.grid_capacity_kw, limits, demands)

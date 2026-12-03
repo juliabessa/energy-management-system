@@ -24,12 +24,12 @@ def build_station(config: StationConfig) -> Station:
         config.grid_capacity_kw,
         (
             Charger(
-                id=c.id,
-                max_power_kw=c.max_power_kw,
-                min_power_kw=c.min_power_kw,
-                connectors=dict.fromkeys(range(1, c.connectors + 1)),
+                id=charger.id,
+                max_power_kw=charger.max_power_kw,
+                min_power_kw=charger.min_power_kw,
+                connectors=dict.fromkeys(range(1, charger.connectors + 1)),
             )
-            for c in config.chargers
+            for charger in config.chargers
         ),
     )
 
@@ -43,19 +43,19 @@ class StationService:
         return self._repository.get()
 
     def connect(self, ref: ConnectorRef, vehicle_max_power_kw: float) -> Station:
-        return self._apply(lambda s: s.connect(ref, vehicle_max_power_kw))
+        return self._apply(lambda station: station.connect(ref, vehicle_max_power_kw))
 
     def request_power(self, ref: ConnectorRef, requested_power_kw: float) -> Station:
-        return self._apply(lambda s: s.request_power(ref, requested_power_kw))
+        return self._apply(lambda station: station.request_power(ref, requested_power_kw))
 
     def disconnect(self, ref: ConnectorRef) -> Station:
-        return self._apply(lambda s: s.disconnect(ref))
+        return self._apply(lambda station: station.disconnect(ref))
 
     def set_availability(self, charger_id: str, availability: Availability) -> Station:
-        return self._apply(lambda s: s.set_availability(charger_id, availability))
+        return self._apply(lambda station: station.set_availability(charger_id, availability))
 
     def set_grid_capacity(self, grid_capacity_kw: float) -> Station:
-        return self._apply(lambda s: s.set_grid_capacity(grid_capacity_kw))
+        return self._apply(lambda station: station.set_grid_capacity(grid_capacity_kw))
 
     def _apply(self, change: Callable[[Station], None]) -> Station:
         """Apply one event; if it raises, nothing is saved or published."""

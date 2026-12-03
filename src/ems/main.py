@@ -29,7 +29,7 @@ def app_from_env() -> FastAPI:
     EMS_CONFIG and refuses to start, with a readable message, if it's invalid."""
     try:
         config = load_station_config(config_path_from_env())
-    except ConfigError as e:
-        print(f"ERROR: {e}", file=sys.stderr)
+    except ConfigError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
         raise SystemExit(1) from None
     return create_app(config)
