@@ -26,6 +26,7 @@ from ems.api.sse import setpoint_events
 from ems.domain.allocator import ConnectorRef
 from ems.domain.errors import UnknownConnector
 from ems.services import StationService
+from ems.view import StationView
 
 router = APIRouter(prefix="/api/v1")
 
@@ -61,20 +62,20 @@ Connector = Annotated[ConnectorRef, Depends(_connector_ref)]
 @router.get("/station", tags=["ops"])
 async def get_station(service: Service) -> StationStatus:
     """Full station status: power budget, chargers, connectors and sessions."""
-    return present_station(service.station())
+    return present_station(StationView.of(service.station()))
 
 
 @router.patch("/station", tags=["ops"])
 async def update_grid_capacity(body: GridCapacityUpdate, service: Service) -> StationStatus:
     """Change the grid capacity (e.g. a grid operator signal). Setpoints are recomputed."""
-    return present_station(service.set_grid_capacity(body.grid_capacity_kw))
+    return present_station(StationView.of(service.set_grid_capacity(body.grid_capacity_kw)))
 
 
 @router.get("/setpoints", tags=["ops", "chargers"])
 async def get_setpoints(service: Service) -> list[Setpoint]:
     """Current setpoint of every connector. For changes as they happen, use
     ``/setpoints/stream``."""
-    return present_setpoints(service.station())
+    return present_setpoints(StationView.of(service.station()).setpoints())
 
 
 @router.get(
@@ -111,7 +112,8 @@ async def set_charger_status(
 ) -> ChargerStatus:
     """Report a charger as available or unavailable (fault). An unavailable charger
     keeps its sessions but gets 0 kW, and its power goes to the other chargers."""
-    return present_charger(service.set_availability(charger_id, body.status), charger_id)
+    station = service.set_availability(charger_id, body.status)
+    return present_charger(StationView.of(station).charger(charger_id))
 
 
 @router.post(
@@ -122,7 +124,8 @@ async def set_charger_status(
 )
 async def connect(ref: Connector, body: SessionStart, service: Service) -> ConnectorStatus:
     """A vehicle connects. It starts by requesting its full power limit."""
-    return present_connector(service.connect(ref, body.vehicle_max_power_kw), ref)
+    station = service.connect(ref, body.vehicle_max_power_kw)
+    return present_connector(StationView.of(station).connector(ref))
 
 
 @router.patch(
@@ -130,7 +133,8 @@ async def connect(ref: Connector, body: SessionStart, service: Service) -> Conne
 )
 async def request_power(ref: Connector, body: PowerRequest, service: Service) -> ConnectorStatus:
     """The vehicle's power demand changed, e.g. along its charging curve."""
-    return present_connector(service.request_power(ref, body.requested_power_kw), ref)
+    station = service.request_power(ref, body.requested_power_kw)
+    return present_connector(StationView.of(station).connector(ref))
 
 
 @router.delete(
@@ -138,4 +142,4 @@ async def request_power(ref: Connector, body: PowerRequest, service: Service) ->
 )
 async def disconnect(ref: Connector, service: Service) -> ConnectorStatus:
     """The vehicle disconnects. Its power goes to the other sessions."""
-    return present_connector(service.disconnect(ref), ref)
+    return present_connector(StationView.of(service.disconnect(ref)).connector(ref))

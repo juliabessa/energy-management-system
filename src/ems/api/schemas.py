@@ -7,7 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ems.domain.station import Availability, ConnectorState
+from ems.domain.station import Availability
+from ems.view import ConnectorState
 
 
 class HealthResponse(BaseModel):
