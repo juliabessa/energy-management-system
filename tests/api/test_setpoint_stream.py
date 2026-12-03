@@ -7,17 +7,21 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 import httpx
 import pytest
 import uvicorn
+from fastapi import FastAPI
 
+from ems.config import StationConfig
 from ems.main import create_app
 
 
-@pytest.fixture
-def server(station_config):
-    app = create_app(station_config)
+@contextmanager
+def serve(config: StationConfig) -> Iterator[tuple[str, FastAPI]]:
+    """Run the app on a real uvicorn server on a free port."""
+    app = create_app(config)
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
@@ -33,6 +37,18 @@ def server(station_config):
 
     server.should_exit = True
     thread.join(timeout=5)
+
+
+@pytest.fixture
+def server(station_config):
+    with serve(station_config) as running:
+        yield running
+
+
+@pytest.fixture
+def mixed_server(mixed_station_config):
+    with serve(mixed_station_config) as running:
+        yield running
 
 
 def next_event(lines: Iterator[str]) -> tuple[str, dict]:
@@ -55,6 +71,14 @@ def changes(data: dict) -> dict[tuple[str, int], float]:
         (change["charger_id"], change["connector"]): change["setpoint_kw"]
         for change in data["changes"]
     }
+
+
+def kw_by_charger_type(setpoints: dict[tuple[str, int], float]) -> dict[str, set[float]]:
+    """{"AC22": {11.0}, ...}: every distinct setpoint per charger type."""
+    by_type: dict[str, set[float]] = {}
+    for (charger_id, _), kw in setpoints.items():
+        by_type.setdefault(charger_id.split("-")[0], set()).add(kw)
+    return by_type
 
 
 def test_stream_pushes_every_affected_setpoint_within_one_second(server):
@@ -94,3 +118,55 @@ def test_stream_pushes_every_affected_setpoint_within_one_second(server):
     while app.state.broadcaster.subscriber_count:
         assert time.monotonic() < deadline, "subscription not cleaned up"
         time.sleep(0.01)
+
+
+def test_twenty_charger_station_streams_every_change_within_one_second(mixed_server):
+    """Fill all 40 connectors of a mixed AC/DC station one by one, then cut the
+    grid: every event must reach the stream within 1 s, and the setpoints the
+    stream adds up to must match what REST reports."""
+    base_url, _ = mixed_server
+    session = "/api/v1/chargers/{}/connectors/{}/session"
+
+    with (
+        httpx.Client(base_url=base_url, timeout=5) as http,
+        http.stream("GET", "/api/v1/setpoints/stream") as stream,
+    ):
+        lines = stream.iter_lines()
+        _, data = next_event(lines)
+        streamed = {
+            (setpoint["charger_id"], setpoint["connector"]): setpoint["setpoint_kw"]
+            for setpoint in data["setpoints"]
+        }
+        assert len(streamed) == 40
+
+        slowest = 0.0
+        for charger_id, connector in list(streamed):
+            vehicle_kw = 11 if charger_id.startswith("AC") else 350
+            start = time.monotonic()
+            response = http.post(
+                session.format(charger_id, connector), json={"vehicle_max_power_kw": vehicle_kw}
+            )
+            _, data = next_event(lines)
+            slowest = max(slowest, time.monotonic() - start)
+            assert response.status_code == 201
+            assert (charger_id, connector) in changes(data)
+            streamed |= changes(data)
+
+        # The same values as the allocator's unit test for this station.
+        assert kw_by_charger_type(streamed) == {"AC22": {11}, "DC150": {75}, "DC300": {110}}
+
+        # Cutting the grid changes every one of the 40 setpoints in one event.
+        start = time.monotonic()
+        http.patch("/api/v1/station", json={"grid_capacity_kw": 300})
+        _, data = next_event(lines)
+        slowest = max(slowest, time.monotonic() - start)
+        assert len(changes(data)) == 40
+        streamed |= changes(data)
+        assert kw_by_charger_type(streamed) == {"AC22": {5}, "DC150": {10}, "DC300": {10}}
+
+        rest = {
+            (setpoint["charger_id"], setpoint["connector"]): setpoint["setpoint_kw"]
+            for setpoint in http.get("/api/v1/setpoints").json()
+        }
+        assert streamed == rest
+        assert slowest < 1

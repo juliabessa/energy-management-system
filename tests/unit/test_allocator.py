@@ -213,3 +213,73 @@ class TestMinimumPower:
 
         assert result.setpoints == {("A", 1): 0}
         assert result.paused == {("A", 1)}
+
+
+# A 20-charger station mixing AC and DC, 2 connectors per charger:
+#   10 x AC 22 kW   (minimum 4.1 kW: 6 A on three phases)
+#    6 x DC 150 kW  (minimum 10 kW)
+#    4 x DC 300 kW  (minimum 10 kW)
+AC_22 = ChargerLimits(max_power_kw=22, min_power_kw=4.1)
+DC_150 = ChargerLimits(max_power_kw=150, min_power_kw=10)
+DC_300 = ChargerLimits(max_power_kw=300, min_power_kw=10)
+MIXED_STATION = {
+    **{f"AC22-{number}": AC_22 for number in range(1, 11)},
+    **{f"DC150-{number}": DC_150 for number in range(1, 7)},
+    **{f"DC300-{number}": DC_300 for number in range(1, 5)},
+}
+AC_VEHICLE_KW = 11  # a car's onboard AC charger
+DC_VEHICLE_KW = 350
+
+
+def every_connector_occupied() -> list[SessionDemand]:
+    """40 sessions. Arrival order: the AC cars first, then DC 150, then DC 300."""
+    sessions: list[SessionDemand] = []
+    for charger_id in MIXED_STATION:
+        requested = AC_VEHICLE_KW if charger_id.startswith("AC") else DC_VEHICLE_KW
+        for connector in (1, 2):
+            sessions.append(session(charger_id, connector, requested, arrival=len(sessions)))
+    return sessions
+
+
+def kw_by_charger_type(result: dict[ConnectorRef, float]) -> dict[str, set[float]]:
+    """{"AC22": {11.0}, ...}: every distinct setpoint per charger type."""
+    by_type: dict[str, set[float]] = {}
+    for ref, kw in result.items():
+        by_type.setdefault(ref.charger_id.split("-")[0], set()).add(round(kw, 6))
+    return by_type
+
+
+class TestMixedTwentyChargerStation:
+    def test_ample_grid_each_charger_type_reaches_its_own_limit(self):
+        # AC cars take all they want: 20 x 11 = 220.
+        # Each DC 150 charger splits 150 between its two cars: 12 x 75 = 900.
+        # The DC 300 cars share what is left: (2000 - 220 - 900) / 8 = 110.
+        result = setpoints(2000, MIXED_STATION, *every_connector_occupied())
+
+        assert kw_by_charger_type(result) == {"AC22": {11}, "DC150": {75}, "DC300": {110}}
+        assert sum(result.values()) == pytest.approx(2000)
+
+    def test_tight_grid_holds_dc_at_its_minimum_while_ac_shares_the_rest(self):
+        # Minimums: 20 x 4.1 + 20 x 10 = 282, which fits in 300. The fair level
+        # is 5: below the DC minimum, so the DC cars stay at 10 and the AC cars
+        # share the remaining 100.
+        result = setpoints(300, MIXED_STATION, *every_connector_occupied())
+
+        assert kw_by_charger_type(result) == {"AC22": {5}, "DC150": {10}, "DC300": {10}}
+
+    def test_newest_sessions_are_paused_when_minimums_do_not_fit(self):
+        # Oldest first: the AC cars' minimums take 82, then 6 DC cars at 10 each
+        # reach 142. The 7th would need 152 > 150, so it and every newer DC car
+        # are paused. The AC cars share the remaining 8: 4.1 + 0.4 = 4.5 each.
+        sessions = every_connector_occupied()
+
+        result = allocate(150, MIXED_STATION, sessions)
+
+        running_dc = {
+            ref for ref in result.setpoints if ref.charger_id in {"DC150-1", "DC150-2", "DC150-3"}
+        }
+        dc = {item.ref for item in sessions if not item.charger_id.startswith("AC")}
+        assert result.paused == dc - running_dc
+        for ref, kw in result.setpoints.items():
+            expected = 4.5 if ref.charger_id.startswith("AC") else 10 if ref in running_dc else 0
+            assert kw == pytest.approx(expected), ref
