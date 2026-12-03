@@ -45,9 +45,11 @@ listen to:
 curl -N http://localhost:8000/api/v1/setpoints/stream
 ```
 
-It starts with a snapshot of every connector's setpoint:
+It starts with a snapshot of every connector's setpoint. On a freshly started
+service `seq` is 0; later it is the number of the latest change event.
 
 ```
+id: 0
 event: snapshot
 data: {"seq": 0, "setpoints": [{"charger_id": "CP-1", "connector": 1, "setpoint_kw": 0.0}, ...]}
 ```
@@ -63,6 +65,7 @@ The response carries the connector's new setpoint: 300 kW, because the
 charger's own limit is 300 kW. The stream shows:
 
 ```
+id: 1
 event: setpoints
 data: {"seq": 1, "changes": [{"charger_id": "CP-1", "connector": 1, "setpoint_kw": 300.0}]}
 ```
@@ -78,6 +81,7 @@ The 400 kW grid is now shared equally. The first vehicle's charger is told to
 lower its power in the same event, although it sent nothing:
 
 ```
+id: 2
 event: setpoints
 data: {"seq": 2, "changes": [{"charger_id": "CP-1", "connector": 1, "setpoint_kw": 200.0}, {"charger_id": "CP-2", "connector": 1, "setpoint_kw": 200.0}]}
 ```
@@ -156,7 +160,9 @@ the stream.
 - A request above the vehicle's limit is capped to it. A request of 0 means
   connected but not charging.
 - An unavailable charger keeps its sessions, but they get 0 kW and its power
-  goes to the other chargers.
+  goes to the other chargers. When it becomes available again, its sessions
+  keep their original arrival order: if minimum powers no longer all fit, they
+  can pause sessions that arrived later on other chargers.
 
 ### Station status (operations)
 
@@ -172,7 +178,7 @@ A connector's `state` is one of:
 |---|---|
 | `available` | No vehicle connected |
 | `charging` | Vehicle connected, setpoint above 0 |
-| `occupied` | Vehicle connected, setpoint 0: it requests 0 kW, or it is paused (`session.paused`) |
+| `occupied` | Vehicle connected, published setpoint 0: it requests 0 kW, or it is paused (`session.paused`) |
 | `unavailable` | The charger is unavailable |
 
 ### Setpoint stream
@@ -187,14 +193,16 @@ stream:
 - `seq` increases by 1 per event. A gap means events were missed; reconnecting
   gives a fresh snapshot.
 - An idle stream receives a `: keep-alive` comment every 15 s.
+- A client that stops reading is disconnected once 100 events are waiting for
+  it, rather than buffered forever. It reconnects and gets a fresh snapshot.
 
 ### Errors
 
 | Status | When |
 |---|---|
-| 404 | Unknown charger or connector |
+| 404 | Unknown charger or connector (including a connector that isn't a number) |
 | 409 | Not allowed in the current state: connector already in use, charger unavailable, no session to change |
-| 422 | Invalid body, e.g. negative power or an unknown field |
+| 422 | Invalid body, e.g. negative or infinite power, or an unknown field |
 
 Errors have a readable `detail`, e.g. `{"detail": "Charger CP-1 is unavailable"}`.
 
@@ -207,12 +215,13 @@ a pure function: station limits and sessions in, a setpoint per session out.
 
 1. **Inactive sessions get nothing.** Sessions on an unavailable charger, or
    requesting 0 kW, get 0 kW.
-2. **Minimum power.** Each session needs at least its charger's `min_power_kw`
-   (or its own request, if smaller). Sessions are admitted oldest first; one
-   whose minimum no longer fits within its charger or the grid is paused at
-   0 kW. Without this, a full station would give every vehicle a share too
-   small to charge at all. Older sessions keep their power, and no session is
-   paused that could have fitted.
+2. **Minimum power.** A charger cannot deliver less than its `min_power_kw`,
+   so a session gets at least that or is paused at 0 kW. A session requesting
+   less than the minimum is paused. The others are admitted oldest first; one
+   whose minimum no longer fits within its charger or the grid is paused.
+   Without this, a full station would give every vehicle a share too small to
+   charge at all. Older sessions keep their power, and no session is paused
+   that could have fitted.
 3. **Max-min fair sharing (water-filling).** All running sessions rise together
    to a common level. Each stops at its cap (its request or its charger's
    limit), and each charger stops when its connectors together reach its limit.

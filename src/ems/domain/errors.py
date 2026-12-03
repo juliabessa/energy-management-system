@@ -19,7 +19,7 @@ class UnknownCharger(NotFoundError):
 
 
 class UnknownConnector(NotFoundError):
-    def __init__(self, charger_id: str, connector: int):
+    def __init__(self, charger_id: str, connector: int | str):
         super().__init__(f"Charger {charger_id} has no connector {connector}")
 
 

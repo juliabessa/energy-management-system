@@ -16,7 +16,7 @@ class ConfigError(Exception):
 
 
 class ChargerConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
     id: str = Field(pattern=r"^[A-Za-z0-9._-]+$", description="Used in URLs, e.g. CP-1")
     max_power_kw: float = Field(gt=0, description="Shared by all of the charger's connectors")
@@ -33,7 +33,7 @@ class ChargerConfig(BaseModel):
 
 
 class StationConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
     grid_capacity_kw: float = Field(gt=0)
     chargers: list[ChargerConfig] = Field(min_length=1)

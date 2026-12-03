@@ -3,11 +3,13 @@
 Policy
 ------
 1. Sessions on an unavailable charger, or requesting 0 kW, get 0 kW.
-2. Every remaining session needs at least its *floor*: the charger's
-   ``min_power_kw`` (or its own request, if smaller). Sessions are admitted
-   oldest first; one whose floor no longer fits within its charger's
-   ``max_power_kw`` or the grid capacity is paused (0 kW). Older sessions
-   therefore always win, and nobody is paused who could have fitted.
+2. A charger cannot deliver less than its ``min_power_kw``, so a session
+   either gets at least that or is paused (0 kW):
+   - a session requesting less than the minimum is paused;
+   - the others are admitted oldest first; one whose minimum no longer fits
+     within its charger's ``max_power_kw`` or the grid capacity is paused.
+   Older sessions therefore always win, and nobody is paused who could have
+   fitted.
 3. The rest is shared by max-min fair water-filling: all sessions rise
    together to a common level, each one stopping at its cap (its request, or
    the charger's max) and each charger stopping when its connectors together
@@ -48,7 +50,8 @@ class Allocation:
     setpoints: dict[SessionKey, float]
     """kW per session; every session passed in has an entry."""
     paused: frozenset[SessionKey]
-    """Sessions held at 0 kW because their minimum power did not fit."""
+    """Sessions held at 0 kW because their charger's minimum power is above
+    their request, or does not fit within the charger or the grid."""
 
 
 def allocate(
@@ -60,10 +63,13 @@ def allocate(
     setpoints: dict[SessionKey, float] = {s.key: 0.0 for s in sessions}
 
     active = [s for s in sessions if chargers[s.charger_id].available and s.requested_kw > 0]
-    floor = {s.key: min(chargers[s.charger_id].min_power_kw, s.requested_kw) for s in active}
+    floor = {s.key: chargers[s.charger_id].min_power_kw for s in active}
     cap = {s.key: min(s.requested_kw, chargers[s.charger_id].max_power_kw) for s in active}
 
-    running, paused = _admit_oldest_first(grid_capacity_kw, chargers, active, floor)
+    below_minimum = {s.key for s in active if cap[s.key] < floor[s.key]}
+    candidates = [s for s in active if s.key not in below_minimum]
+    running, paused = _admit_oldest_first(grid_capacity_kw, chargers, candidates, floor)
+    paused |= below_minimum
 
     # Per charger: the level at which its own max_power_kw binds. Lowering each
     # session's cap to that level turns the two-tier problem into one tier.

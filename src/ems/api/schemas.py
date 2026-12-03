@@ -18,7 +18,8 @@ class HealthResponse(BaseModel):
 
 
 class _Request(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # Python's JSON parser accepts Infinity and NaN; no power value can be either.
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
 class GridCapacityUpdate(_Request):
@@ -47,7 +48,10 @@ class PowerRequest(_Request):
 class SessionStatus(BaseModel):
     vehicle_max_power_kw: float
     requested_power_kw: float
-    paused: bool = Field(description="Held at 0 kW because its minimum power did not fit")
+    paused: bool = Field(
+        description="Held at 0 kW because the charger's minimum power is above the "
+        "request, or does not fit within the charger or the grid"
+    )
     started_at: datetime
 
 

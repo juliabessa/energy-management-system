@@ -2,8 +2,9 @@
 # the EMS_CONFIG environment variable (default: config/station.yaml).
 #
 # Each charger's max_power_kw is shared by all of its connectors.
-# min_power_kw (optional, default 0) is the lowest power a session can run at;
-# sessions whose minimum doesn't fit are paused, oldest sessions first.
+# min_power_kw (optional, default 0) is the lowest power the charger can deliver.
+# A session that requests less, or whose minimum doesn't fit within the charger
+# or the grid, is paused (0 kW). Older sessions keep their power first.
 
 grid_capacity_kw: 400
 
