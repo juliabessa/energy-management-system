@@ -63,27 +63,58 @@ def allocate(
     chargers: Mapping[str, ChargerLimits],
     sessions: Iterable[SessionDemand],
 ) -> Allocation:
+    # Example used in the comments below: a 500 kW grid; CP-1 (300 kW max) with
+    # sessions A and B, and CP-2 (300 kW max) with session C, all requesting 300 kW.
+
+    # Step 1: every session starts at 0 kW. Only the ones that end up running
+    # get more, so the result always has an entry for every session.
     sessions = list(sessions)
     setpoints: dict[ConnectorRef, float] = {session.ref: 0.0 for session in sessions}
 
+    # Step 2: drop sessions that can't take any power: their charger is
+    # unavailable, or they are requesting 0 kW. They stay at 0 kW.
     active = [
         session
         for session in sessions
         if chargers[session.charger_id].available and session.requested_kw > 0
     ]
+
+    # Step 3: the range each session may be given.
+    #   floor: the charger's minimum power; below that it can't deliver at all.
+    #   cap:   the session's request, but never more than its charger's max.
+    # In the example: floor 0 and cap 300 for A, B and C.
     floor = {session.ref: chargers[session.charger_id].min_power_kw for session in active}
     cap = {
         session.ref: min(session.requested_kw, chargers[session.charger_id].max_power_kw)
         for session in active
     }
 
+    # Step 4: decide who runs and who is paused.
+    #   - A session requesting less than its charger's minimum (cap < floor)
+    #     can't be served at all, so it is paused.
+    #   - The others are admitted oldest first, as long as their minimum still
+    #     fits within their charger and the grid. A newer session that doesn't
+    #     fit is paused, so an older one is never cut off by a newcomer.
     below_minimum = {session.ref for session in active if cap[session.ref] < floor[session.ref]}
     candidates = [session for session in active if session.ref not in below_minimum]
     running, paused = _admit_oldest_first(grid_capacity_kw, chargers, candidates, floor)
     paused |= below_minimum
 
-    # Per charger: the level at which its own max_power_kw binds. Lowering each
-    # session's cap to that level turns the two-tier problem into one tier.
+    # From here on there are two limits to respect at once:
+    #   - each charger: its sessions together can't exceed its max_power_kw;
+    #   - the grid: all sessions together can't exceed grid_capacity_kw.
+    # Both are solved by "water-filling": raise one shared level, and every
+    # session gets that level, clamped between its floor and its cap. Steps 5
+    # and 6 do it once per charger and then once for the grid.
+
+    # Step 5: each charger on its own, as if the grid were unlimited.
+    # Find the level at which the charger is full, and lower each of its
+    # sessions' caps to that level. No power is lost by doing this: the grid
+    # can only push levels further down, never up. And from now on the caps
+    # alone guarantee that no charger goes over its max, so only the grid limit
+    # is left to handle.
+    # In the example: CP-1 is full when A and B get 150 each, so their caps
+    # become 150. CP-2 has only C, so C's cap stays at 300.
     by_charger: dict[str, list[SessionDemand]] = defaultdict(list)
     for session in running:
         by_charger[session.charger_id].append(session)
@@ -93,6 +124,13 @@ def allocate(
         for session in group:
             cap[session.ref] = _fill(floor[session.ref], cap[session.ref], charger_level)
 
+    # Step 6: one water-filling across all running sessions against the grid.
+    # Sessions whose (lowered) cap is below the grid level stop at their cap;
+    # the power they leave goes to the others, raising the level for them.
+    # In the example: an even split would be 500 / 3 = 166.67, but A and B stop
+    # at their cap of 150, so C gets the remaining 200. With a 400 kW grid
+    # instead, the level would be 400 / 3 = 133.33, below every cap, so all
+    # three would get 133.33.
     bounds = [(floor[session.ref], cap[session.ref]) for session in running]
     grid_level = _water_level(bounds, grid_capacity_kw)
     for session in running:
