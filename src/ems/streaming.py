@@ -52,7 +52,11 @@ class SetpointBroadcaster:
         """Send the connectors whose Setpoint in the Station view changed.
         Returns the event, or None if nothing changed."""
         current = StationView.of(station).setpoints()
-        changes = {k: v for k, v in current.items() if self._published.get(k) != v}
+        changes = {
+            ref: setpoint
+            for ref, setpoint in current.items()
+            if self._published.get(ref) != setpoint
+        }
         self._published = current
         if not changes:
             return None

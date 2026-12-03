@@ -14,7 +14,7 @@ def present_station(view: StationView) -> StationStatus:
         grid_capacity_kw=float(view.grid_capacity_kw),
         allocated_kw=float(view.allocated_kw),
         available_kw=float(view.available_kw),
-        chargers=[present_charger(c) for c in view.chargers],
+        chargers=[present_charger(charger) for charger in view.chargers],
     )
 
 
@@ -25,7 +25,7 @@ def present_charger(charger: ChargerView) -> ChargerStatus:
         max_power_kw=float(charger.max_power_kw),
         min_power_kw=float(charger.min_power_kw),
         allocated_kw=float(charger.allocated_kw),
-        connectors=[present_connector(c) for c in charger.connectors],
+        connectors=[present_connector(connector) for connector in charger.connectors],
     )
 
 
