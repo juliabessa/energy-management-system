@@ -4,6 +4,7 @@ so on a single worker each event is applied atomically."""
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, status
+from fastapi.responses import StreamingResponse
 
 from ems.api.presenters import (
     present_charger,
@@ -21,6 +22,7 @@ from ems.api.schemas import (
     Setpoint,
     StationStatus,
 )
+from ems.api.sse import setpoint_events
 from ems.services import StationService
 
 router = APIRouter(prefix="/api/v1")
@@ -55,8 +57,34 @@ async def update_grid_capacity(body: GridCapacityUpdate, service: Service) -> St
 
 @router.get("/setpoints", tags=["ops", "chargers"])
 async def get_setpoints(service: Service) -> list[Setpoint]:
-    """Current setpoint of every connector."""
+    """Current setpoint of every connector. For changes as they happen, use
+    ``/setpoints/stream``."""
     return present_setpoints(service.station())
+
+
+@router.get(
+    "/setpoints/stream",
+    tags=["ops", "chargers"],
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "content": {"text/event-stream": {}},
+            "description": "Server-Sent Events. First a `snapshot` event with every "
+            'setpoint: `{"seq": n, "setpoints": [...]}`. Then one `setpoints` event per '
+            'recalculation, listing only the connectors that changed: `{"seq": n+1, '
+            '"changes": [{"charger_id", "connector", "setpoint_kw"}]}`. `seq` increases '
+            "by 1 per event: a gap means events were missed, so reconnect for a new "
+            "snapshot. Idle streams get a `: keep-alive` comment every 15 s.",
+        }
+    },
+)
+async def stream_setpoints(request: Request) -> StreamingResponse:
+    """Setpoint changes pushed as they happen (well under 1 s after the event)."""
+    return StreamingResponse(
+        setpoint_events(request.app.state.broadcaster),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 # ---- charger events ----

@@ -1,17 +1,10 @@
-"""Domain state -> response bodies. This is where setpoints are floored."""
+"""Domain state -> response bodies. Setpoints and totals are floored (see ems.units)."""
 
-from decimal import ROUND_FLOOR, Decimal
+from decimal import Decimal
 
 from ems.api.schemas import ChargerStatus, ConnectorStatus, SessionStatus, Setpoint, StationStatus
 from ems.domain.station import Station
-
-_CENT = Decimal("0.01")
-
-
-def floor_kw(value: float) -> Decimal:
-    """Round down to 0.01 kW. Goes through repr() so a float that prints as
-    0.29 floors to 0.29, not 0.28."""
-    return Decimal(repr(value)).quantize(_CENT, rounding=ROUND_FLOOR)
+from ems.units import floor_kw, floored_setpoints
 
 
 def present_connector(station: Station, charger_id: str, connector: int) -> ConnectorStatus:
@@ -55,15 +48,11 @@ def present_station(station: Station) -> StationStatus:
 
 
 def present_setpoints(station: Station) -> list[Setpoint]:
-    return [
-        Setpoint(
-            charger_id=c.id,
-            connector=n,
-            setpoint_kw=float(floor_kw(station.setpoint(c.id, n))),
-        )
-        for c in station.chargers.values()
-        for n in sorted(c.connectors)
-    ]
+    return to_setpoint_list(floored_setpoints(station))
+
+
+def to_setpoint_list(setpoints: dict[tuple[str, int], float]) -> list[Setpoint]:
+    return [Setpoint(charger_id=c, connector=n, setpoint_kw=kw) for (c, n), kw in setpoints.items()]
 
 
 def _floored_setpoints(station: Station, charger_id: str | None = None):

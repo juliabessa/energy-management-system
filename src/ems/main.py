@@ -8,12 +8,16 @@ from ems.api.routes import router as api_router
 from ems.config import ConfigError, StationConfig, config_path_from_env, load_station_config
 from ems.repository import InMemoryStationRepository
 from ems.services import StationService, build_station
+from ems.streaming import SetpointBroadcaster
 
 
 def create_app(config: StationConfig) -> FastAPI:
     app = FastAPI(title="Energy Management System", version="0.1.0")
+    station = build_station(config)
+    broadcaster = SetpointBroadcaster(station)
     app.state.station_config = config
-    app.state.station_service = StationService(InMemoryStationRepository(build_station(config)))
+    app.state.broadcaster = broadcaster
+    app.state.station_service = StationService(InMemoryStationRepository(station), broadcaster)
     register_error_handlers(app)
     app.include_router(health_router)
     app.include_router(api_router)
