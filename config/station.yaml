@@ -1,0 +1,17 @@
+# Station layout, loaded once at startup. The service reads the file named by
+# the EMS_CONFIG environment variable (default: config/station.yaml).
+#
+# Each charger's max_power_kw is shared by all of its connectors.
+# min_power_kw (optional, default 0) is the lowest power a session can run at;
+# sessions whose minimum doesn't fit are paused, oldest sessions first.
+
+grid_capacity_kw: 400
+
+chargers:
+  - id: CP-1
+    max_power_kw: 300
+    connectors: 2
+
+  - id: CP-2
+    max_power_kw: 300
+    connectors: 2

@@ -3,8 +3,8 @@ from fastapi.testclient import TestClient
 from ems.main import create_app
 
 
-def test_health_returns_ok():
-    client = TestClient(create_app())
+def test_health_returns_ok(station_config):
+    client = TestClient(create_app(station_config))
 
     response = client.get("/health")
 
