@@ -1,0 +1,13 @@
+services:
+  ems:
+    build: .
+    image: ems:latest
+    ports:
+      - "8000:8000"
+    environment:
+      EMS_CONFIG: /config/station.yaml
+    volumes:
+      # Edit config/station.yaml to describe your station, then `docker compose up` again.
+      - ./config/station.yaml:/config/station.yaml:ro
+    restart: unless-stopped
+    # The healthcheck (GET /health) is defined in the Dockerfile.
